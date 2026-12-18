@@ -2,7 +2,7 @@
 // із запрошенням, великими кнопками «Новий день» / «Приплив», поточною подією, знахідкою і журналом.
 import { useEffect, useState } from 'react'
 import type { Socket } from 'socket.io-client'
-import { Backpack, Layers, LogOut, Shuffle, Sun, Tent, Undo2, Users, Waves } from 'lucide-react'
+import { Backpack, Gift, Layers, LogOut, Minus, Plus, Shuffle, Sun, Tent, Undo2, Users, Waves } from 'lucide-react'
 import type { IslandEvent, Session, TideItem } from './types'
 import { InviteButton, Log, Stat } from './ui'
 import { StatusBar } from './StatusBar'
@@ -13,6 +13,8 @@ export function GMView({ socket, sessionId, gmKey, session, onLeave }: { socket:
   const [tidePlayer, setTidePlayer] = useState('')
   const [error, setError] = useState('')
   const [deckOpen, setDeckOpen] = useState(false)
+  const [givePlayer, setGivePlayer] = useState('')
+  const [giveName, setGiveName] = useState('')
 
   useEffect(() => {
     socket.emit('get-island-tables', (t: { events: IslandEvent[]; tide: TideItem[] }) => { setEvents(t.events); setTide(t.tide) })
@@ -75,13 +77,20 @@ export function GMView({ socket, sessionId, gmKey, session, onLeave }: { socket:
                     </div>
                     <Stat icon="❤️" label="Здоров'я" value={p.hp} max={p.maxHp} color={p.hp <= 3 ? 'bg-red-500' : 'bg-red-400'} onChange={(d) => act('gm-update-player', { playerId: p.id, delta: { hp: d } })} />
                     <div className="grid grid-cols-2 gap-3">
-                      <Stat compact icon="🍗" label="Їжа" value={p.food} color="" onChange={(d) => act('gm-update-player', { playerId: p.id, delta: { food: d } })} />
-                      <Stat compact icon="💧" label="Вода" value={p.water} color="" onChange={(d) => act('gm-update-player', { playerId: p.id, delta: { water: d } })} />
+                      <Stat compact step={0.5} icon="🍗" label="Їжа" value={p.food} color="" onChange={(d) => act('gm-update-player', { playerId: p.id, delta: { food: d } })} />
+                      <Stat compact step={0.5} icon="💧" label="Вода" value={p.water} color="" onChange={(d) => act('gm-update-player', { playerId: p.id, delta: { water: d } })} />
                     </div>
                     {p.inventory.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {p.inventory.map((i) => <span key={i.id} className="text-xs bg-ocean-800 rounded-lg px-2 py-1">{i.name}{i.quantity > 1 ? ` ×${i.quantity}` : ''}</span>)}
-                      </div>
+                      <ul className="space-y-1 max-h-40 overflow-y-auto pr-1">
+                        {p.inventory.map((i) => (
+                          <li key={i.id} className="flex items-center gap-1.5 text-sm bg-ocean-950/50 border border-ocean-800/60 rounded-lg pl-2.5 pr-1 py-1">
+                            <span className="flex-1 truncate">{i.name}</span>
+                            <button className="btn-icon w-7 h-7 min-h-7" onClick={() => act('gm-inventory', { playerId: p.id, action: 'dec', itemId: i.id })} aria-label={`${i.name}: менше`}><Minus size={13} /></button>
+                            <span className="text-xs font-mono text-ocean-300 w-6 text-center">{i.quantity}</span>
+                            <button className="btn-icon w-7 h-7 min-h-7" onClick={() => act('gm-inventory', { playerId: p.id, action: 'inc', itemId: i.id })} aria-label={`${i.name}: більше`}><Plus size={13} /></button>
+                          </li>
+                        ))}
+                      </ul>
                     )}
                   </article>
                 )
@@ -137,6 +146,21 @@ export function GMView({ socket, sessionId, gmKey, session, onLeave }: { socket:
               {players.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
+          <form className="rounded-xl bg-ocean-950/50 border border-ocean-800 p-3 space-y-2" onSubmit={(e) => {
+            e.preventDefault()
+            if (!givePlayer || !giveName.trim()) return setError('Оберіть гравця і впишіть предмет')
+            act('gm-inventory', { playerId: givePlayer, action: 'add', name: giveName }); setGiveName('')
+          }}>
+            <span className="label flex items-center gap-2"><Gift size={14} /> Додати предмет</span>
+            <select value={givePlayer} onChange={(e) => setGivePlayer(e.target.value)} className="input py-2" aria-label="Кому дати предмет">
+              <option value="">Оберіть гравця</option>
+              {players.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <div className="flex gap-2">
+              <input value={giveName} onChange={(e) => setGiveName(e.target.value)} placeholder="Назва предмета" className="input py-2" maxLength={60} />
+              <button className="btn btn-secondary px-3" aria-label="Дати предмет"><Plus size={18} /></button>
+            </div>
+          </form>
           {error && <p className="text-red-300 text-sm" role="alert">{error}</p>}
 
           {curEvent && (

@@ -79,7 +79,9 @@ test('події дня і приплив через сервер', async (t) =>
 
   // Інвентар, передачі, табір
   const pB = Client(url, { transports: ['websocket'] });
+  const gmSeesJoin = new Promise<any>((res) => gm.once('session-update', res));
   const joinB = await call(pB, 'join-session', { sessionId, name: 'Тарас' });
+  t.ok((await gmSeesJoin).players[joinB.characterId], 'ведучий одразу бачить нового гравця');
   const sess = () => call(gm, 'reconnect-gm', { sessionId, gmKey }).then((r) => r.session);
   t.ok((await call(player, 'player-inventory', { sessionId, action: 'add', name: 'Палиця' })).success);
   let olya = (await sess()).players[playerId];
@@ -94,6 +96,29 @@ test('події дня і приплив через сервер', async (t) =>
   t.ok((await call(pB, 'camp-take', { sessionId, resource: 'water' })).success);
   t.notOk((await call(pB, 'camp-take', { sessionId, resource: 'water' })).success, 'табір порожній');
   t.notOk((await call(gm, 'player-transfer', { sessionId, to: 'camp', resource: 'food' })).success, 'ведучий без персонажа не передає');
+
+  // Нове з старої версії: ведучий змінює інвентар, половинки їжі/води, гравець сам змінює показники, передача кількох
+  t.ok((await call(gm, 'gm-inventory', { sessionId, gmKey, playerId: joinB.characterId, action: 'add', name: 'Сокира' })).success, 'ведучий дає предмет');
+  t.notOk((await call(gm, 'gm-inventory', { sessionId, gmKey: 'wrong', playerId: joinB.characterId, action: 'add', name: 'X' })).success, 'без ключа ведучого не можна');
+  let axe = (await sess()).players[joinB.characterId].inventory.find((i: any) => i.name === 'Сокира');
+  await call(gm, 'gm-inventory', { sessionId, gmKey, playerId: joinB.characterId, action: 'inc', itemId: axe.id });
+  await call(gm, 'gm-inventory', { sessionId, gmKey, playerId: joinB.characterId, action: 'inc', itemId: axe.id });
+  t.equal((await sess()).players[joinB.characterId].inventory.find((i: any) => i.name === 'Сокира').quantity, 3, 'ведучий +1 +1');
+  const f0 = (await sess()).players[joinB.characterId].food;
+  await call(gm, 'gm-update-player', { sessionId, gmKey, playerId: joinB.characterId, delta: { food: 0.5 } });
+  t.equal((await sess()).players[joinB.characterId].food, f0 + 0.5, 'їжа +0,5');
+  const hp0 = (await sess()).players[joinB.characterId].hp;
+  t.ok((await call(pB, 'player-update', { sessionId, delta: { hp: -1, water: -0.5 }, hasShelter: true })).success);
+  st = await sess();
+  t.equal(st.players[joinB.characterId].hp, hp0 - 1, 'гравець сам −1 ❤️');
+  t.equal(st.players[joinB.characterId].hasShelter, true, 'гравець сам вмикає укриття');
+  t.ok(st.logs.some((l: any) => String(l.message).startsWith('✏️ Тарас')), 'зміна гравця видна в журналі');
+  t.notOk((await call(gm, 'player-update', { sessionId, delta: { hp: 1 } })).success, 'ведучий без персонажа не змінює через player-update');
+  t.ok((await call(pB, 'player-transfer', { sessionId, to: 'camp', itemId: axe.id, amount: 2 })).success, 'передати 2 сокири');
+  t.notOk((await call(pB, 'player-transfer', { sessionId, to: 'camp', itemId: axe.id, amount: 5 })).success, 'стільки немає');
+  st = await sess();
+  t.equal(st.campInventory.items.find((i: any) => i.name === 'Сокира').quantity, 2, 'у таборі 2 сокири');
+  t.equal(st.players[joinB.characterId].inventory.find((i: any) => i.name === 'Сокира').quantity, 1, 'у Тараса 1 сокира');
   pB.close();
 
   // День/ніч і таймер

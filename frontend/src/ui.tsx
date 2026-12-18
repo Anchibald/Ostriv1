@@ -65,15 +65,16 @@ export function InviteButton({ sessionId, big = false }: { sessionId: string; bi
 }
 
 /** Шкала + кнопки −/+ (кнопки лише якщо передано onChange). */
-export function Stat({ icon, label, value, max, color, onChange, compact = false }: { icon: string; label: string; value: number; max?: number; color: string; onChange?: (d: number) => void; compact?: boolean }) {
+export function Stat({ icon, label, value, max, color, onChange, compact = false, step = 1 }: { icon: string; label: string; value: number; max?: number; color: string; onChange?: (d: number) => void; compact?: boolean; step?: number }) {
+  const stepTxt = step.toLocaleString('uk-UA')
   const pct = max ? Math.max(0, Math.min(100, (value / max) * 100)) : 0
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-2">
         <span className="text-xs font-bold uppercase tracking-wider text-ocean-400 flex-1 whitespace-nowrap" title={label}>{icon}{compact ? <span className="sr-only"> {label}</span> : ' ' + label}</span>
-        {onChange && <button className="btn-icon w-7 h-7" onClick={() => onChange(-1)} aria-label={`${label} мінус 1`}>−</button>}
-        <b className="min-w-10 text-center tabular-nums">{value}{max ? <span className="text-ocean-500 font-normal">/{max}</span> : null}</b>
-        {onChange && <button className="btn-icon w-7 h-7" onClick={() => onChange(1)} aria-label={`${label} плюс 1`}>+</button>}
+        {onChange && <button className="btn-icon w-7 h-7" onClick={() => onChange(-step)} aria-label={`${label} мінус ${stepTxt}`}>−</button>}
+        <b className="min-w-10 text-center tabular-nums">{value.toLocaleString('uk-UA')}{max ? <span className="text-ocean-500 font-normal">/{max}</span> : null}</b>
+        {onChange && <button className="btn-icon w-7 h-7" onClick={() => onChange(step)} aria-label={`${label} плюс ${stepTxt}`}>+</button>}
       </div>
       {max ? <div className="h-1.5 rounded-full bg-ocean-800 overflow-hidden"><div className={'h-full rounded-full transition-all ' + color} style={{ width: pct + '%' }} /></div> : null}
     </div>

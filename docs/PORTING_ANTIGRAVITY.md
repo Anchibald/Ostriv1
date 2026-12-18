@@ -15,9 +15,9 @@
 | Події дня: колода з 29 подій без повторів; «Новий день», «Перекинути», «Назад», вибір старих/нових подій | `src/game/deck.ts`, `src/app.ts` (`gm-next-day` …), `frontend/src/GMView.tsx` |
 | Приплив: колода з 30 предметів, знахідка йде гравцю в інвентар, шкідливі позначені | `src/data/islandTables.ts`, `gm-tide` |
 | Новий день: −1 їжа, −1 вода; нестача їжі, води чи укриття = −1 ❤️ за кожне; «Назад» скасовує і це | `src/app.ts` (`gm-next-day`, `beforeDay`) |
-| Ведучий: картки гравців з −/+ ❤️ 🍗 💧 і укриттям, табір; кнопка «Запросити гравців» (QR-код, посилання, код) | `frontend/src/GMView.tsx`, `frontend/src/ui.tsx` (`InviteButton`), `gm-update-player` |
+| Ведучий: картки гравців з −/+ ❤️ 🍗 💧 (їжа/вода по 0,5), укриттям і −/+ предметів; «Додати предмет» будь-якому гравцю (`gm-inventory`); табір; кнопка «Запросити гравців» (QR-код, посилання, код) | `frontend/src/GMView.tsx`, `frontend/src/ui.tsx` (`InviteButton`), `gm-update-player` |
 | День/ніч і спільний таймер (1/3/5/10 хв, пауза, скинути) на всіх екранах | `frontend/src/StatusBar.tsx`, `gm-toggle-night`, `gm-timer` |
-| Гравець: кубики d6 і d20, інвентар (−/+, додати), передати гравцю чи в табір, взяти з табору | `frontend/src/PlayerView.tsx`, `player-inventory`, `player-transfer`, `camp-take` |
+| Гравець: сам змінює ❤️ 🍗 💧 (їжа/вода по 0,5) і укриття, кубики d6 і d20 з великим результатом, інвентар (−/+, додати), «Передати» кому і скільки, взяти з табору; на телефоні журнал за кнопкою | `frontend/src/PlayerView.tsx`, `player-update`, `player-inventory`, `player-transfer`, `camp-take` |
 | Оформлення як у старій версії (`/Users/admin/Ostriv/client`): темний океан, помаранчеві кнопки, шрифти Outfit і Crimson Text, іконки lucide | `frontend/src/index.css` (тема і класи `.btn`, `.card`, `.input`, `.label`), `App.tsx` |
 | Гравець не губиться після перезавантаження сторінки (постійний `playerId`) | `join-session` |
 | Ведучий бачить лише свої острови (ключі в браузері) | `get-sessions`, `gmKeys()` у `App.tsx` |

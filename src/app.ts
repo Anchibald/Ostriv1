@@ -210,6 +210,7 @@ export function buildApp(opts = {}) {
             
             await database.write();
             fastify.io.to(sessionId).emit('player-joined', { character, playerId: character.id });
+            fastify.io.to(sessionId).emit('session-update', session); // ведучий одразу бачить нового гравця
           }
           
           socket.data.playerId = character.id;
@@ -238,6 +239,55 @@ export function buildApp(opts = {}) {
         fastify.io.to(sessionId).emit('session-update', s);
       };
       const reply = (cb: any, payload: any) => { if (typeof cb === 'function') cb(payload); };
+      // ❤️ 🍗 💧 і укриття. Їжа й вода можуть мати половинки (крок 0,5), як у старій версії.
+      const applyStats = (p: Character, delta: any, hasShelter: unknown) => {
+        const changed: string[] = [];
+        for (const k of ['hp', 'food', 'water'] as const) {
+          let d = Number(delta?.[k]) || 0;
+          d = k === 'hp' ? Math.round(d) : Math.round(d * 2) / 2;
+          if (!d) continue;
+          const before = p[k];
+          p[k] = Math.max(0, k === 'hp' ? Math.min(p.maxHp, p[k] + d) : p[k] + d);
+          if (p[k] !== before) changed.push(`${k === 'hp' ? '❤️' : k === 'food' ? '🍗' : '💧'} ${p[k] > before ? '+' : '−'}${Math.abs(p[k] - before)}`);
+        }
+        if (typeof hasShelter === 'boolean' && hasShelter !== p.hasShelter) {
+          p.hasShelter = hasShelter;
+          changed.push(hasShelter ? '⛺ є укриття' : '⛺ без укриття');
+        }
+        return changed;
+      };
+      const newItemId = () => Math.random().toString(36).substring(2, 9);
+      const addTo = (inv: InventoryItem[], name: string, qty = 1) => {
+        const ex = inv.find((i) => i.name.toLowerCase() === name.toLowerCase());
+        if (ex) ex.quantity += qty; else inv.push({ id: newItemId(), name, quantity: qty });
+      };
+      const takeFrom = (inv: InventoryItem[], itemId: string, qty = 1): InventoryItem | null => {
+        const it = inv.find((i) => i.id === itemId);
+        if (!it || it.quantity < qty) return null;
+        it.quantity -= qty;
+        if (it.quantity === 0) inv.splice(inv.indexOf(it), 1);
+        return it;
+      };
+      const changeInventory = (p: Character, action: string, itemId: string, name: unknown): { ok: boolean; error?: string; name?: string; gone?: boolean } => {
+        if (action === 'add') {
+          const n = String(name || '').trim().slice(0, 60);
+          if (!n) return { ok: false, error: 'Порожня назва' };
+          addTo(p.inventory, n);
+          return { ok: true, name: n };
+        }
+        if (action === 'inc') {
+          const it = p.inventory.find((i) => i.id === itemId);
+          if (!it) return { ok: false, error: 'Немає предмета' };
+          it.quantity += 1;
+          return { ok: true, name: it.name };
+        }
+        if (action === 'dec') {
+          const it = takeFrom(p.inventory, itemId);
+          if (!it) return { ok: false, error: 'Немає предмета' };
+          return { ok: true, name: it.name, gone: it.quantity === 0 };
+        }
+        return { ok: false, error: 'Невідома дія' };
+      };
       const eventText = (id: number) => { const e = ISLAND_EVENTS.find((x) => x.id === id)!; return `${e.name}. ${e.desc}`; };
       const tideText = (id: number) => { const t = TIDE_ITEMS.find((x) => x.id === id)!; return `${t.name}${t.harmful ? ' (шкідливий!)' : ''}. ${t.desc}`; };
 
@@ -341,13 +391,21 @@ export function buildApp(opts = {}) {
         const s = gmSession(sessionId, gmKey);
         const p = s?.players[playerId];
         if (!s || !p) return reply(cb, { success: false, error: 'Немає доступу або гравця' });
-        for (const k of ['hp', 'food', 'water'] as const) {
-          const d = Number(delta?.[k]) || 0;
-          if (d) p[k] = Math.max(0, k === 'hp' ? Math.min(p.maxHp, p[k] + d) : p[k] + d);
-        }
-        if (typeof hasShelter === 'boolean') p.hasShelter = hasShelter;
+        applyStats(p, delta, hasShelter);
         await publish(s, sessionId);
         reply(cb, { success: true, player: p });
+      });
+
+      // Ведучий змінює інвентар будь-якого гравця. action: 'add' (name) | 'inc' | 'dec' (itemId)
+      socket.on('gm-inventory', async ({ sessionId, gmKey, playerId, action, itemId, name }, cb) => {
+        const s = gmSession(sessionId, gmKey);
+        const p = s?.players[playerId];
+        if (!s || !p) return reply(cb, { success: false, error: 'Немає доступу або гравця' });
+        const r = changeInventory(p, action, itemId, name);
+        if (!r.ok) return reply(cb, { success: false, error: r.error });
+        if (action === 'add') sysLog(s, sessionId, `🎁 Провідник дає ${p.name}: ${r.name}`);
+        await publish(s, sessionId);
+        reply(cb, { success: true });
       });
 
 
@@ -393,44 +451,33 @@ export function buildApp(opts = {}) {
         const p = s && socket.data.playerId ? s.players[socket.data.playerId] : undefined;
         return s && p ? { s, p } : null;
       };
-      const newItemId = () => Math.random().toString(36).substring(2, 9);
-      const addTo = (inv: InventoryItem[], name: string, qty = 1) => {
-        const ex = inv.find((i) => i.name.toLowerCase() === name.toLowerCase());
-        if (ex) ex.quantity += qty; else inv.push({ id: newItemId(), name, quantity: qty });
-      };
-      const takeFrom = (inv: InventoryItem[], itemId: string, qty = 1): InventoryItem | null => {
-        const it = inv.find((i) => i.id === itemId);
-        if (!it || it.quantity < qty) return null;
-        it.quantity -= qty;
-        if (it.quantity === 0) inv.splice(inv.indexOf(it), 1);
-        return it;
-      };
-
       // action: 'add' (name) | 'inc' | 'dec' (itemId)
       socket.on('player-inventory', async ({ sessionId, action, itemId, name }, cb) => {
         const m = me(sessionId);
         if (!m) return reply(cb, { success: false, error: 'Гравця не знайдено' });
         const { s, p } = m;
-        if (action === 'add') {
-          const n = String(name || '').trim().slice(0, 60);
-          if (!n) return reply(cb, { success: false, error: 'Порожня назва' });
-          addTo(p.inventory, n);
-          sysLog(s, sessionId, `🎒 ${p.name} додає: ${n}`);
-        } else if (action === 'inc') {
-          const it = p.inventory.find((i) => i.id === itemId);
-          if (!it) return reply(cb, { success: false, error: 'Немає предмета' });
-          it.quantity += 1;
-        } else if (action === 'dec') {
-          const it = takeFrom(p.inventory, itemId);
-          if (!it) return reply(cb, { success: false, error: 'Немає предмета' });
-          if (it.quantity === 0) sysLog(s, sessionId, `🎒 ${p.name} більше не має: ${it.name}`);
-        } else return reply(cb, { success: false, error: 'Невідома дія' });
+        const r = changeInventory(p, action, itemId, name);
+        if (!r.ok) return reply(cb, { success: false, error: r.error });
+        if (action === 'add') sysLog(s, sessionId, `🎒 ${p.name} додає: ${r.name}`);
+        if (r.gone) sysLog(s, sessionId, `🎒 ${p.name} більше не має: ${r.name}`);
+        await publish(s, sessionId);
+        reply(cb, { success: true });
+      });
+
+      // Гравець сам змінює свої ❤️ 🍗 💧 і укриття; кожна зміна йде в журнал, щоб ведучий бачив
+      socket.on('player-update', async ({ sessionId, delta, hasShelter }, cb) => {
+        const m = me(sessionId);
+        if (!m) return reply(cb, { success: false, error: 'Гравця не знайдено' });
+        const { s, p } = m;
+        const changed = applyStats(p, delta, hasShelter);
+        if (changed.length) sysLog(s, sessionId, `✏️ ${p.name}: ${changed.join(', ')}`);
         await publish(s, sessionId);
         reply(cb, { success: true });
       });
 
       // Передати: to = playerId або 'camp'; або itemId, або resource ('food' | 'water')
-      socket.on('player-transfer', async ({ sessionId, to, itemId, resource }, cb) => {
+      socket.on('player-transfer', async ({ sessionId, to, itemId, resource, amount }, cb) => {
+        const n = Math.max(1, Math.min(99, Math.floor(Number(amount) || 1)));
         const m = me(sessionId);
         if (!m) return reply(cb, { success: false, error: 'Гравця не знайдено' });
         const { s, p } = m;
@@ -440,15 +487,15 @@ export function buildApp(opts = {}) {
         let what: string;
         if (resource === 'food' || resource === 'water') {
           const r: 'food' | 'water' = resource;
-          if (p[r] < 1) return reply(cb, { success: false, error: 'Нічого передавати' });
-          p[r] -= 1;
-          if (target) target[r] += 1; else s.campInventory[r] += 1;
-          what = resource === 'food' ? '1 🍗' : '1 💧';
+          if (p[r] < n) return reply(cb, { success: false, error: 'Стільки немає' });
+          p[r] -= n;
+          if (target) target[r] += n; else s.campInventory[r] += n;
+          what = `${n} ${resource === 'food' ? '🍗' : '💧'}`;
         } else {
-          const it = takeFrom(p.inventory, itemId);
-          if (!it) return reply(cb, { success: false, error: 'Немає предмета' });
-          addTo(target ? target.inventory : s.campInventory.items, it.name);
-          what = it.name;
+          const it = takeFrom(p.inventory, itemId, n);
+          if (!it) return reply(cb, { success: false, error: 'Стільки немає' });
+          addTo(target ? target.inventory : s.campInventory.items, it.name, n);
+          what = n > 1 ? `${it.name} ×${n}` : it.name;
         }
         sysLog(s, sessionId, `🤝 ${p.name} → ${whom}: ${what}`);
         await publish(s, sessionId);
