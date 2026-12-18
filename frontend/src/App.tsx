@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
 import { GMPanel, type GMSession } from './GMPanel'
 import { PlayerInventory, type PlayerSession } from './PlayerInventory'
+import { StatusBar, type StatusSession } from './StatusBar'
 
 interface InventoryItem {
   id: string;
@@ -344,6 +345,7 @@ function App() {
                </span>
             </div>
 
+            <StatusBar session={gmSession as unknown as StatusSession} gm={isGM && socket ? { socket, sessionId, gmKey } : undefined} />
             <div 
               ref={scrollRef}
               className="flex-1 min-h-[450px] max-h-[65vh] md:max-h-[75vh] overflow-y-auto bg-black/70 border-2 border-island-sand p-4 text-xs md:text-sm shadow-inner space-y-2 custom-scrollbar"

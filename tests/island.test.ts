@@ -96,5 +96,13 @@ test('події дня і приплив через сервер', async (t) =>
   t.notOk((await call(gm, 'player-transfer', { sessionId, to: 'camp', resource: 'food' })).success, 'ведучий без персонажа не передає');
   pB.close();
 
+  // День/ніч і таймер
+  t.equal((await call(gm, 'gm-toggle-night', { sessionId, gmKey })).isNight, true);
+  const tm = await call(gm, 'gm-timer', { sessionId, gmKey, action: 'start', seconds: 90 });
+  t.ok(tm.timer.isRunning && tm.timer.endsAt, 'таймер пішов');
+  const tp = await call(gm, 'gm-timer', { sessionId, gmKey, action: 'pause' });
+  t.ok(!tp.timer.isRunning && tp.timer.remaining > 85 && tp.timer.remaining <= 90, 'пауза зберігає залишок');
+  t.equal((await call(gm, 'gm-timer', { sessionId, gmKey, action: 'reset' })).timer.remaining, 90);
+
   await call(gm, 'delete-session', { sessionId, gmKey });
 });

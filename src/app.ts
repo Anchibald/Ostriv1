@@ -53,6 +53,8 @@ interface SessionData {
     duration: number;
     remaining: number;
     isRunning: boolean;
+    /** коли таймер закінчиться (ISO), якщо він іде; клієнти рахують від цього */
+    endsAt?: string | null;
   };
   campInventory: {
     food: number;
@@ -346,6 +348,39 @@ export function buildApp(opts = {}) {
         if (typeof hasShelter === 'boolean') p.hasShelter = hasShelter;
         await publish(s, sessionId);
         reply(cb, { success: true, player: p });
+      });
+
+
+      // День/ніч і спільний таймер
+      socket.on('gm-toggle-night', async ({ sessionId, gmKey }, cb) => {
+        const s = gmSession(sessionId, gmKey);
+        if (!s) return reply(cb, { success: false, error: 'Немає доступу' });
+        s.isNight = !s.isNight;
+        sysLog(s, sessionId, s.isNight ? '🌙 Настала ніч.' : '☀️ Настав день.');
+        await publish(s, sessionId);
+        reply(cb, { success: true, isNight: s.isNight });
+      });
+
+      // action: 'start' (seconds — нова тривалість, або продовжити з паузи) | 'pause' | 'reset'
+      socket.on('gm-timer', async ({ sessionId, gmKey, action, seconds }, cb) => {
+        const s = gmSession(sessionId, gmKey);
+        if (!s) return reply(cb, { success: false, error: 'Немає доступу' });
+        const t = s.timer;
+        const left = () => (t.isRunning && t.endsAt ? Math.max(0, Math.round((Date.parse(t.endsAt) - Date.now()) / 1000)) : t.remaining);
+        if (action === 'start') {
+          const sec = Number(seconds) > 0 ? Math.min(Number(seconds), 6 * 3600) : left();
+          if (Number(seconds) > 0) t.duration = sec;
+          t.remaining = sec;
+          t.isRunning = sec > 0;
+          t.endsAt = sec > 0 ? new Date(Date.now() + sec * 1000).toISOString() : null;
+          if (sec > 0) sysLog(s, sessionId, `⏳ Таймер: ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`);
+        } else if (action === 'pause') {
+          t.remaining = left(); t.isRunning = false; t.endsAt = null;
+        } else if (action === 'reset') {
+          t.remaining = t.duration; t.isRunning = false; t.endsAt = null;
+        } else return reply(cb, { success: false, error: 'Невідома дія' });
+        await publish(s, sessionId);
+        reply(cb, { success: true, timer: t, now: new Date().toISOString() });
       });
 
       // Таблиці для екрана ведучого (колода, опис подій і предметів)
