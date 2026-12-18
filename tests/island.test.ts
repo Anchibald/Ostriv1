@@ -53,5 +53,14 @@ test('події дня і приплив через сервер', async (t) =>
   const off = await call(gm, 'gm-set-event-off', { sessionId, gmKey, off: [1, 2, 999] });
   t.same(off.off, [1, 2], 'невідомі id відкинуто');
 
+  // Гравець перезавантажив сторінку: новий сокет, той самий playerId
+  const player2 = Client(url, { transports: ['websocket'] });
+  const rejoin = await call(player2, 'join-session', { sessionId, name: 'Оля', playerId });
+  t.equal(rejoin.characterId, playerId, 'після перезавантаження — той самий персонаж');
+  const gotLog = new Promise<any>((resolve) => gm.on('new-log', (l: any) => l.type === 'chat' && resolve(l)));
+  player2.emit('send-message', { sessionId, message: 'привіт' });
+  t.equal((await gotLog).sender, 'Оля', 'повідомлення підписане ім\'ям гравця, а не «Провідник»');
+  player2.close();
+
   await call(gm, 'delete-session', { sessionId, gmKey });
 });

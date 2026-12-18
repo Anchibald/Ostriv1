@@ -143,6 +143,7 @@ export function buildApp(opts = {}) {
         database.data.sessions[sessionId] = newSession;
         await database.write();
         socket.join(sessionId);
+        socket.data.gmSessionId = sessionId;
         callback({ sessionId, gmKey, islandName });
       });
 
@@ -163,6 +164,7 @@ export function buildApp(opts = {}) {
         const session = database.data.sessions[sessionId];
         if (session && session.gmKey === gmKey) {
           socket.join(sessionId);
+          socket.data.gmSessionId = sessionId;
           callback({ success: true, session });
         } else {
           callback({ success: false });
@@ -170,15 +172,17 @@ export function buildApp(opts = {}) {
       });
 
       // Гравець створює персонажа та приєднується
-      socket.on('join-session', async ({ sessionId, name, startingItem }, callback) => {
+      socket.on('join-session', async ({ sessionId, name, startingItem, playerId }, callback) => {
         const session = database.data.sessions[sessionId] as SessionData | undefined;
         if (session) {
           socket.join(sessionId);
-          let character = Object.values(session.players).find(p => p.name === name);
+          // Гравець впізнається за постійним playerId (з localStorage), а для старих записів — за ім'ям
+          let character = (playerId && session.players[playerId]) || Object.values(session.players).find(p => p.name === name);
           
           if (!character) {
+            const newId = Math.random().toString(36).substring(2, 12);
             character = {
-              id: socket.id,
+              id: newId,
               name,
               hp: 10,
               maxHp: 10,
@@ -187,7 +191,7 @@ export function buildApp(opts = {}) {
               hasShelter: false,
               inventory: startingItem ? [{ id: Math.random().toString(36).substring(7), name: startingItem, quantity: 1 }] : []
             };
-            session.players[socket.id] = character;
+            session.players[newId] = character;
             
             session.logs.push({
               type: 'system',
@@ -196,9 +200,10 @@ export function buildApp(opts = {}) {
             });
             
             await database.write();
-            fastify.io.to(sessionId).emit('player-joined', { character });
+            fastify.io.to(sessionId).emit('player-joined', { character, playerId: character.id });
           }
           
+          socket.data.playerId = character.id;
           callback({ success: true, session, characterId: character.id });
         } else {
           callback({ success: false, error: 'Session not found' });
@@ -311,8 +316,8 @@ export function buildApp(opts = {}) {
         if (!session) return;
 
         let log: LogEntry;
-        const senderChar = session.players[socket.id];
-        const displayName = senderChar ? senderChar.name : (session.gmKey ? 'Провідник' : '???');
+        const senderChar = socket.data.playerId ? session.players[socket.data.playerId] : undefined;
+        const displayName = senderChar ? senderChar.name : (socket.data.gmSessionId === sessionId ? 'Провідник' : '???');
 
         if (message.startsWith('/')) {
           const [command, ...args] = message.split(' ');

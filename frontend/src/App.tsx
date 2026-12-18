@@ -72,8 +72,8 @@ function App() {
       // 2. Спробувати відновити сесію Гравця
       const savedPlayerData = localStorage.getItem('island_survival_player');
       if (savedPlayerData) {
-        const { sessionId: savedId, name, startingItem } = JSON.parse(savedPlayerData);
-        newSocket.emit('join-session', { sessionId: savedId, name, startingItem }, (res: any) => {
+        const { sessionId: savedId, name, startingItem, playerId } = JSON.parse(savedPlayerData);
+        newSocket.emit('join-session', { sessionId: savedId, name, startingItem, playerId }, (res: any) => {
           if (res.success) {
             setSessionId(savedId);
             setIsGM(false);
@@ -88,14 +88,9 @@ function App() {
     newSocket.on('disconnect', () => setConnected(false))
     newSocket.on('new-log', (log: LogEntry) => setLogs((prev) => [...prev, log]))
     
-    newSocket.on('player-joined', (_data: { character: Character }) => {
-      if (isGM) {
-         // GM може захотіти оновити список гравців (буде у Фазі 2)
-      }
-    })
     
     return () => { newSocket.close() }
-  }, [isGM])
+  }, [])
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
@@ -149,7 +144,7 @@ function App() {
         if (res.success) {
           setMyCharacter(res.session.players[res.characterId]);
           setLogs(res.session.logs);
-          localStorage.setItem('island_survival_player', JSON.stringify({ sessionId, name, startingItem }));
+          localStorage.setItem('island_survival_player', JSON.stringify({ sessionId, name, startingItem, playerId: res.characterId }));
           localStorage.removeItem('island_survival_gm');
           setView('game');
         } else {
