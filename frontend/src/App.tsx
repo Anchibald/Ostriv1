@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
+import { GMPanel, type GMSession } from './GMPanel'
 
 interface InventoryItem {
   id: string;
@@ -44,6 +45,8 @@ function App() {
   const [logs, setLogs] = useState<LogEntry[]>([])
   const [inputValue, setInputValue] = useState('')
   const [myCharacter, setMyCharacter] = useState<Character | null>(null)
+  const [gmKey, setGmKey] = useState('')
+  const [gmSession, setGmSession] = useState<GMSession | null>(null)
   
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -62,6 +65,8 @@ function App() {
           if (res.success) {
             setSessionId(savedId);
             setIsGM(true);
+            setGmKey(gmKey);
+            setGmSession(res.session);
             setLogs(res.session.logs);
             setView('game');
             return;
@@ -87,6 +92,11 @@ function App() {
 
     newSocket.on('disconnect', () => setConnected(false))
     newSocket.on('new-log', (log: LogEntry) => setLogs((prev) => [...prev, log]))
+    // Сервер шле весь стан сесії після кожної зміни (подія дня, приплив тощо)
+    newSocket.on('session-update', (s: GMSession & { players: Record<string, Character> }) => {
+      setGmSession(s)
+      setMyCharacter((prev) => (prev && s.players[prev.id]) || prev)
+    })
     
     
     return () => { newSocket.close() }
@@ -110,6 +120,8 @@ function App() {
       socket.emit('create-session', (res: { sessionId: string, gmKey: string, islandName: string }) => {
         setSessionId(res.sessionId)
         setIsGM(true)
+        setGmKey(res.gmKey)
+        socket.emit('reconnect-gm', { sessionId: res.sessionId, gmKey: res.gmKey }, (r: any) => { if (r.success) { setGmSession(r.session); setLogs(r.session.logs) } })
         localStorage.setItem('island_survival_gm', JSON.stringify({ sessionId: res.sessionId, gmKey: res.gmKey }));
         localStorage.removeItem('island_survival_player');
         setView('game')
@@ -228,7 +240,14 @@ function App() {
                    </div>
                    <div className="flex space-x-2">
                       <button 
-                        onClick={() => { setSessionId(s.id); setIsGM(true); setView('game'); }}
+                        onClick={() => {
+                          const gm = JSON.parse(localStorage.getItem('island_survival_gm') || '{}');
+                          if (gm.sessionId !== s.id) { alert('Ключ ведучого для цього острова є лише в тому браузері, де його створили.'); return; }
+                          socket?.emit('reconnect-gm', { sessionId: s.id, gmKey: gm.gmKey }, (r: any) => {
+                            if (!r.success) return alert('Не вдалося зайти як ведучий.');
+                            setSessionId(s.id); setIsGM(true); setGmKey(gm.gmKey); setGmSession(r.session); setLogs(r.session.logs); setView('game');
+                          });
+                        }}
                         className="flex-1 py-2 bg-island-sand text-island-wood font-bold text-xs uppercase"
                       >
                         Зайти як Майстер
@@ -301,7 +320,7 @@ function App() {
 
       {view === 'game' && (
         <main className="w-full max-w-6xl grid grid-cols-1 md:grid-cols-4 gap-4 flex-1 items-start px-4 z-10">
-          <section className="md:col-span-3 flex flex-col space-y-2 order-1">
+          <section className={(isGM ? 'md:col-span-2' : 'md:col-span-3') + ' flex flex-col space-y-2 order-1'}>
             <div className="flex justify-between items-center text-[10px] uppercase opacity-60 px-1">
                <div className="flex space-x-4">
                  <span className="text-island-ocean font-bold">Острів: {sessionId}</span>
@@ -364,7 +383,8 @@ function App() {
             </div>
           </section>
 
-          <aside className="md:col-span-1 space-y-4 order-2">
+          <aside className={(isGM ? 'md:col-span-2' : 'md:col-span-1') + ' space-y-4 order-2'}>
+            {isGM && socket && <GMPanel socket={socket} sessionId={sessionId} gmKey={gmKey} session={gmSession} />}
             <div className="bg-black/40 border border-island-sand p-4 rounded-sm shadow-xl backdrop-blur-sm">
                <h2 className="text-xs font-bold uppercase border-b border-island-sand/30 mb-3 pb-1">Поточний стан</h2>
                {isGM ? (
@@ -390,12 +410,16 @@ function App() {
                        <span className="opacity-60 uppercase">Ресурси:</span>
                        <span className="text-island-ocean">🍗 {myCharacter?.food} | 💧 {myCharacter?.water}</span>
                     </div>
-                    <button 
-                      onClick={() => socket?.emit('send-message', { sessionId, message: '/roll 1d20' })}
-                      className="w-full py-2 bg-yellow-900/20 hover:bg-yellow-900/40 border border-yellow-500/50 text-yellow-400 font-bold text-[10px] uppercase transition-all"
-                    >
-                      🎲 Кинути d20
-                    </button>
+                    <div className="flex gap-2">
+                      {['1d6', '1d20'].map((d) => (
+                        <button key={d}
+                          onClick={() => socket?.emit('send-message', { sessionId, message: '/roll ' + d })}
+                          className="flex-1 py-2 bg-yellow-900/20 hover:bg-yellow-900/40 border border-yellow-500/50 text-yellow-400 font-bold text-[10px] uppercase transition-all"
+                        >
+                          🎲 Кинути {d.slice(1)}
+                        </button>
+                      ))}
+                    </div>
                  </div>
                )}
             </div>
