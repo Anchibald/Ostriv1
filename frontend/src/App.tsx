@@ -1,466 +1,169 @@
-import { useState, useEffect, useRef } from 'react'
+import { useEffect, useState } from 'react'
 import { io, Socket } from 'socket.io-client'
-import { GMPanel, type GMSession } from './GMPanel'
-import { PlayerInventory, type PlayerSession } from './PlayerInventory'
-import { StatusBar, type StatusSession } from './StatusBar'
+import { Anchor, Compass, Map, Trash2, Users } from 'lucide-react'
+import type { LogEntry, Session, SessionInfo } from './types'
+import { GMView } from './GMView'
+import { PlayerView } from './PlayerView'
 
-interface InventoryItem {
-  id: string;
-  name: string;
-  quantity: number;
-}
-
-interface LogEntry {
-  type: 'chat' | 'roll' | 'system' | 'emote';
-  sender?: string;
-  message?: string;
-  dice?: string;
-  result?: string;
-  timestamp: string;
-}
-
-interface Character {
-  id: string;
-  name: string;
-  hp: number;
-  maxHp: number;
-  food: number;
-  water: number;
-  hasShelter: boolean;
-  inventory: InventoryItem[];
-}
-
-interface SessionInfo {
-  id: string;
-  islandName: string;
-  createdAt: string;
-  playersCount: number;
-}
-
-// Ключі ведучого для всіх островів, створених у цьому браузері
+// localStorage: ключі ведучого для всіх островів цього браузера + поточна роль
+const GM_KEYS = 'island_survival_gm_keys'
+const GM_CUR = 'island_survival_gm'
+const PLAYER = 'island_survival_player'
 const gmKeys = (): Record<string, string> => {
   try {
-    const keys = JSON.parse(localStorage.getItem('island_survival_gm_keys') || '{}');
-    const cur = JSON.parse(localStorage.getItem('island_survival_gm') || '{}');
-    if (cur.sessionId && cur.gmKey) keys[cur.sessionId] = cur.gmKey;
-    return keys;
-  } catch { return {}; }
-};
+    const keys = JSON.parse(localStorage.getItem(GM_KEYS) || '{}')
+    const cur = JSON.parse(localStorage.getItem(GM_CUR) || '{}')
+    if (cur.sessionId && cur.gmKey) keys[cur.sessionId] = cur.gmKey
+    return keys
+  } catch { return {} }
+}
+
+type View = 'home' | 'join' | 'gm' | 'player'
 
 function App() {
   const [socket, setSocket] = useState<Socket | null>(null)
-  const [view, setView] = useState<'home' | 'gm_dashboard' | 'join' | 'game'>('home')
-  const [sessionId, setSessionId] = useState<string>('')
-  const [isGM, setIsGM] = useState(false)
   const [connected, setConnected] = useState(false)
-  const [sessions, setSessions] = useState<SessionInfo[]>([])
-  const [logs, setLogs] = useState<LogEntry[]>([])
-  const [inputValue, setInputValue] = useState('')
-  const [myCharacter, setMyCharacter] = useState<Character | null>(null)
+  const [view, setView] = useState<View>(() => (new URLSearchParams(location.search).get('s') ? 'join' : 'home'))
+  const [sessionId, setSessionId] = useState(() => new URLSearchParams(location.search).get('s') ?? '')
   const [gmKey, setGmKey] = useState('')
-  const [gmSession, setGmSession] = useState<GMSession | null>(null)
-  
-  const scrollRef = useRef<HTMLDivElement>(null)
+  const [meId, setMeId] = useState('')
+  const [session, setSession] = useState<Session | null>(null)
+  const [sessions, setSessions] = useState<SessionInfo[]>([])
+  const [name, setName] = useState('')
+  const [item, setItem] = useState('')
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    const newSocket = io(import.meta.env.DEV ? 'http://localhost:3000' : window.location.origin, { transports: ['websocket'] })
-    setSocket(newSocket)
-
-    newSocket.on('connect', () => {
+    const s = io(import.meta.env.DEV ? 'http://localhost:3000' : window.location.origin, { transports: ['websocket'] })
+    setSocket(s)
+    s.on('connect', () => {
       setConnected(true)
-      
-      // 1. Спробувати відновити сесію GM
-      const savedGMData = localStorage.getItem('island_survival_gm');
-      if (savedGMData) {
-        const { sessionId: savedId, gmKey } = JSON.parse(savedGMData);
-        newSocket.emit('reconnect-gm', { sessionId: savedId, gmKey }, (res: any) => {
-          if (res.success) {
-            setSessionId(savedId);
-            setIsGM(true);
-            setGmKey(gmKey);
-            setGmSession(res.session);
-            setLogs(res.session.logs);
-            setView('game');
-            return;
-          }
-        });
-      }
-
-      // 2. Спробувати відновити сесію Гравця
-      const savedPlayerData = localStorage.getItem('island_survival_player');
-      if (savedPlayerData) {
-        const { sessionId: savedId, name, startingItem, playerId } = JSON.parse(savedPlayerData);
-        newSocket.emit('join-session', { sessionId: savedId, name, startingItem, playerId }, (res: any) => {
-          if (res.success) {
-            setSessionId(savedId);
-            setIsGM(false);
-            setMyCharacter(res.session.players[res.characterId]);
-            setGmSession(res.session);
-            setLogs(res.session.logs);
-            setView('game');
-          }
-        });
+      const urlS = new URLSearchParams(location.search).get('s')
+      const gm = JSON.parse(localStorage.getItem(GM_CUR) || '{}')
+      const pl = JSON.parse(localStorage.getItem(PLAYER) || '{}')
+      if (gm.sessionId && (!urlS || urlS === gm.sessionId)) {
+        s.emit('reconnect-gm', gm, (r: { success: boolean; session: Session }) => {
+          if (r.success) { setSessionId(gm.sessionId); setGmKey(gm.gmKey); setSession(r.session); setView('gm') }
+        })
+      } else if (pl.sessionId && (!urlS || urlS === pl.sessionId)) {
+        s.emit('join-session', pl, (r: { success: boolean; session: Session; characterId: string }) => {
+          if (r.success) { setSessionId(pl.sessionId); setMeId(r.characterId); setSession(r.session); setView('player') }
+        })
+      } else {
+        s.emit('get-sessions', gmKeys(), setSessions)
       }
     })
-
-    newSocket.on('disconnect', () => setConnected(false))
-    newSocket.on('new-log', (log: LogEntry) => setLogs((prev) => [...prev, log]))
-    // Сервер шле весь стан сесії після кожної зміни (подія дня, приплив тощо)
-    newSocket.on('session-update', (s: GMSession & { players: Record<string, Character> }) => {
-      setGmSession(s)
-      setMyCharacter((prev) => (prev && s.players[prev.id]) || prev)
-    })
-    
-    
-    return () => { newSocket.close() }
+    s.on('disconnect', () => setConnected(false))
+    s.on('session-update', (st: Session) => setSession((prev) => ({ ...st, logs: prev?.logs && prev.logs.length > st.logs.length ? prev.logs : st.logs })))
+    s.on('new-log', (l: LogEntry) => setSession((prev) => (prev ? { ...prev, logs: [...prev.logs, l] } : prev)))
+    return () => { s.close() }
   }, [])
 
-  useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-  }, [logs])
+  const createSession = () => socket?.emit('create-session', (res: { sessionId: string; gmKey: string }) => {
+    localStorage.setItem(GM_CUR, JSON.stringify(res))
+    localStorage.setItem(GM_KEYS, JSON.stringify({ ...gmKeys(), [res.sessionId]: res.gmKey }))
+    localStorage.removeItem(PLAYER)
+    socket.emit('reconnect-gm', res, (r: { success: boolean; session: Session }) => {
+      if (r.success) { setSessionId(res.sessionId); setGmKey(res.gmKey); setSession(r.session); setView('gm') }
+    })
+  })
 
-  const loadSessions = () => {
-    if (socket) {
-      socket.emit('get-sessions', gmKeys(), (list: SessionInfo[]) => {
-        setSessions(list)
-        setView('gm_dashboard')
-      })
-    }
-  }
-
-  const createSession = () => {
-    if (socket) {
-      socket.emit('create-session', (res: { sessionId: string, gmKey: string, islandName: string }) => {
-        setSessionId(res.sessionId)
-        setIsGM(true)
-        setGmKey(res.gmKey)
-        socket.emit('reconnect-gm', { sessionId: res.sessionId, gmKey: res.gmKey }, (r: any) => { if (r.success) { setGmSession(r.session); setLogs(r.session.logs) } })
-        localStorage.setItem('island_survival_gm', JSON.stringify({ sessionId: res.sessionId, gmKey: res.gmKey }));
-        localStorage.setItem('island_survival_gm_keys', JSON.stringify({ ...gmKeys(), [res.sessionId]: res.gmKey }));
-        localStorage.removeItem('island_survival_player');
-        setView('game')
-      })
-    }
+  const openAsGM = (id: string) => {
+    const gm = { sessionId: id, gmKey: gmKeys()[id] }
+    socket?.emit('reconnect-gm', gm, (r: { success: boolean; session: Session }) => {
+      if (!r.success) return setError('Не вдалося відкрити острів як ведучий.')
+      localStorage.setItem(GM_CUR, JSON.stringify(gm)); localStorage.removeItem(PLAYER)
+      setSessionId(id); setGmKey(gm.gmKey); setSession(r.session); setView('gm')
+    })
   }
 
   const deleteSession = (id: string) => {
-    const key = gmKeys()[id];
-    if (!key) { alert('Ви можете видаляти лише острови, створені в цьому браузері.'); return; }
-    if (socket && confirm('Видалити цей острів назавжди?')) {
-      socket.emit('delete-session', { sessionId: id, gmKey: key }, (res: { success: boolean }) => {
-        if (res.success) {
-          setSessions(prev => prev.filter(s => s.id !== id))
-          if (sessionId === id) leaveSession()
-        }
-      })
-    }
+    if (!confirm('Видалити цей острів назавжди?')) return
+    socket?.emit('delete-session', { sessionId: id, gmKey: gmKeys()[id] }, (r: { success: boolean }) => {
+      if (r.success) setSessions((p) => p.filter((x) => x.id !== id))
+    })
   }
 
-  const startJoin = () => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const id = urlParams.get('s');
-    if (id) setSessionId(id);
-    setView('join');
+  const join = () => {
+    if (!name.trim() || !sessionId.trim()) return setError('Вкажіть код острова та ім\'я.')
+    const sid = sessionId.trim()
+    socket?.emit('join-session', { sessionId: sid, name: name.trim(), startingItem: item.trim() }, (r: { success: boolean; error?: string; session: Session; characterId: string }) => {
+      if (!r.success) return setError('Острів не знайдено. Перевірте код.')
+      localStorage.setItem(PLAYER, JSON.stringify({ sessionId: sid, name: name.trim(), startingItem: item.trim(), playerId: r.characterId }))
+      localStorage.removeItem(GM_CUR)
+      setMeId(r.characterId); setSession(r.session); setView('player'); setError('')
+    })
   }
 
-  const joinSession = (name: string, startingItem: string) => {
-    if (socket && sessionId) {
-      socket.emit('join-session', { sessionId, name, startingItem }, (res: any) => {
-        if (res.success) {
-          setMyCharacter(res.session.players[res.characterId]);
-          setGmSession(res.session);
-          setLogs(res.session.logs);
-          localStorage.setItem('island_survival_player', JSON.stringify({ sessionId, name, startingItem, playerId: res.characterId }));
-          localStorage.removeItem('island_survival_gm');
-          setView('game');
-        } else {
-          alert('Помилка приєднання: ' + res.error);
-        }
-      })
-    }
+  const leave = () => {
+    localStorage.removeItem(GM_CUR); localStorage.removeItem(PLAYER)
+    history.replaceState(null, '', '/')
+    setSession(null); setMeId(''); setGmKey(''); setView('home')
+    socket?.emit('get-sessions', gmKeys(), setSessions)
   }
 
-  const sendMessage = () => {
-    if (socket && inputValue.trim()) {
-      socket.emit('send-message', { sessionId, message: inputValue })
-      setInputValue('')
-    }
-  }
+  const offline = !connected && (
+    <div className="fixed top-3 left-1/2 -translate-x-1/2 z-40 bg-fire-600 text-white text-sm font-bold px-4 py-2 rounded-full shadow-lg" role="status">
+      Немає зв'язку з островом… перепідключаємось
+    </div>
+  )
 
-  const leaveSession = () => {
-     setSessionId('');
-     setIsGM(false);
-     setLogs([]);
-     setMyCharacter(null);
-     setView('home');
-     localStorage.removeItem('island_survival_gm');
-     localStorage.removeItem('island_survival_player');
-  }
+  if (view === 'gm' && socket) return <>{offline}<GMView socket={socket} sessionId={sessionId} gmKey={gmKey} session={session} onLeave={leave} /></>
+  if (view === 'player' && socket) return <>{offline}<PlayerView socket={socket} sessionId={sessionId} meId={meId} session={session} onLeave={leave} /></>
+
+  if (view === 'join') return (
+    <main className="min-h-screen flex items-center justify-center p-4">
+      {offline}
+      <form className="card w-full max-w-md space-y-5" onSubmit={(e) => { e.preventDefault(); join() }}>
+        <div className="text-center space-y-1">
+          <h1 className="text-3xl font-bold font-serif">Ласкаво просимо</h1>
+          <p className="text-ocean-400">Створіть персонажа, щоб почати виживання.</p>
+        </div>
+        <label className="block space-y-1"><span className="label">Код острова</span>
+          <input className="input font-mono tracking-widest" value={sessionId} onChange={(e) => setSessionId(e.target.value)} placeholder="напр. rcfm0pn" autoCapitalize="none" /></label>
+        <label className="block space-y-1"><span className="label">Ім'я персонажа</span>
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Як вас звати?" autoFocus maxLength={30} /></label>
+        <label className="block space-y-1"><span className="label">Стартовий предмет</span>
+          <input className="input" value={item} onChange={(e) => setItem(e.target.value)} placeholder="Наприклад: ніж, сірники…" maxLength={60} /></label>
+        {error && <p className="text-red-300 text-sm" role="alert">{error}</p>}
+        <button className="btn btn-primary w-full py-3.5 text-base" disabled={!connected}>Приєднатися</button>
+        <button type="button" className="btn btn-ghost w-full" onClick={() => { setView('home'); setError('') }}>Назад</button>
+      </form>
+    </main>
+  )
 
   return (
-    <div className="min-h-screen w-full bg-island-wood text-island-sand font-mono flex flex-col items-center overflow-x-hidden">
-      <div className="fixed inset-0 pointer-events-none opacity-10 bg-[url('https://www.transparenttextures.com/patterns/old-map.png')]"></div>
-
-      <header className="w-full max-w-4xl flex flex-col items-center py-6 z-10">
-        <h1 className="text-3xl md:text-5xl font-bold uppercase tracking-widest border-b-4 border-island-sand pb-2 mb-2 text-center drop-shadow-lg">
-          Острів
-        </h1>
-        <p className="text-[10px] md:text-xs opacity-60 uppercase tracking-[0.3em]">Журнал виживання</p>
+    <main className="min-h-screen max-w-3xl mx-auto px-4 py-10 md:py-16 space-y-10">
+      {offline}
+      <header className="text-center space-y-5">
+        <span className="inline-flex items-center gap-2 text-xs text-ocean-400 border border-ocean-700 rounded-full px-3 py-1.5"><Compass size={14} /> Рольова гра на виживання</span>
+        <h1 className="text-6xl md:text-7xl font-bold font-serif tracking-tight">ОСТРІВ</h1>
+        <p className="text-ocean-400 text-lg max-w-md mx-auto">Виживайте разом на безлюдному острові. Стежте за ресурсами, будуйте укриття і кидайте виклик долі.</p>
+        <div className="flex flex-wrap justify-center gap-3 pt-2">
+          <button className="btn btn-primary px-7 py-3.5 text-base" onClick={createSession} disabled={!connected}><Anchor size={18} /> Створити гру</button>
+          <button className="btn btn-secondary px-7 py-3.5 text-base" onClick={() => setView('join')}><Users size={18} /> Я гравець</button>
+        </div>
+        {error && <p className="text-red-300 text-sm" role="alert">{error}</p>}
       </header>
 
-      {view === 'home' && (
-        <main className="flex-1 flex flex-col items-center justify-center z-10 space-y-8">
-           <div className="bg-black/40 border-2 border-island-sand p-8 shadow-2xl backdrop-blur-sm max-w-sm w-full text-center space-y-6">
-              <p className="italic text-sm">Ласкаво просимо до системи виживання. Оберіть свою роль:</p>
-              <button 
-                onClick={loadSessions}
-                className="w-full py-4 bg-island-forest/80 hover:bg-island-forest border-2 border-island-sand font-bold transition-all uppercase"
-              >
-                Ведучий
-              </button>
-              <button 
-                onClick={startJoin}
-                className="w-full py-4 bg-island-ocean/80 hover:bg-island-ocean border-2 border-island-sand font-bold transition-all uppercase"
-              >
-                Гравець
-              </button>
-           </div>
-        </main>
+      {sessions.length > 0 && (
+        <section className="card space-y-3">
+          <h2 className="font-bold text-lg flex items-center gap-2"><Map size={18} className="text-fire-400" /> Ваші острови</h2>
+          <ul className="space-y-2">
+            {sessions.map((s) => (
+              <li key={s.id} className="flex items-center gap-3 bg-ocean-950/50 border border-ocean-800 rounded-xl p-3">
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold truncate">{s.islandName}</p>
+                  <p className="text-xs text-ocean-400">{s.playersCount} гравців · {new Date(s.createdAt).toLocaleDateString('uk-UA')} · код {s.id}</p>
+                </div>
+                <button className="btn btn-secondary min-h-9 py-1" onClick={() => openAsGM(s.id)}>Вести гру</button>
+                <button className="btn-icon" onClick={() => deleteSession(s.id)} aria-label={`Видалити ${s.islandName}`}><Trash2 size={16} /></button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
-
-      {view === 'gm_dashboard' && (
-        <main className="flex-1 w-full max-w-4xl px-4 z-10 space-y-6">
-           <div className="flex justify-between items-center">
-              <h2 className="text-xl font-bold uppercase underline">Менеджер Сесій</h2>
-              <button onClick={() => setView('home')} className="text-xs hover:underline">[ Назад ]</button>
-           </div>
-
-           <button 
-             onClick={createSession}
-             className="w-full py-6 bg-island-forest/40 hover:bg-island-forest/60 border-2 border-dashed border-island-sand font-bold transition-all text-lg uppercase"
-           >
-             + Створити нову експедицію
-           </button>
-
-           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {sessions.map(s => (
-                <div key={s.id} className="bg-black/40 border border-island-sand p-4 flex flex-col space-y-3">
-                   <div className="flex justify-between items-start">
-                      <div>
-                        <h3 className="font-bold text-island-ocean">{s.islandName}</h3>
-                        <p className="text-[10px] opacity-50">Створено: {new Date(s.createdAt).toLocaleDateString()}</p>
-                      </div>
-                      <span className="text-[10px] bg-island-sand/20 px-2 py-1 rounded-full">👥 {s.playersCount}</span>
-                   </div>
-                   <div className="flex space-x-2">
-                      <button 
-                        onClick={() => {
-                          const gm = { sessionId: s.id, gmKey: gmKeys()[s.id] };
-                          localStorage.setItem('island_survival_gm', JSON.stringify(gm));
-                          socket?.emit('reconnect-gm', { sessionId: s.id, gmKey: gm.gmKey }, (r: any) => {
-                            if (!r.success) return alert('Не вдалося зайти як ведучий.');
-                            setSessionId(s.id); setIsGM(true); setGmKey(gm.gmKey); setGmSession(r.session); setLogs(r.session.logs); setView('game');
-                          });
-                        }}
-                        className="flex-1 py-2 bg-island-sand text-island-wood font-bold text-xs uppercase"
-                      >
-                        Зайти як ведучий
-                      </button>
-                      <button 
-                        onClick={() => deleteSession(s.id)}
-                        className="px-3 py-2 bg-red-900/40 hover:bg-red-900 border border-red-500/50 text-red-200 text-xs"
-                      >
-                        🗑
-                      </button>
-                   </div>
-                </div>
-              ))}
-              {sessions.length === 0 && <p className="col-span-full text-center opacity-40 py-8 italic">Активних сесій не знайдено...</p>}
-           </div>
-        </main>
-      )}
-
-      {view === 'join' && (
-        <main className="flex-1 w-full max-w-md px-4 z-10">
-           <div className="bg-black/40 border-2 border-island-sand p-8 shadow-2xl space-y-6">
-              <h2 className="text-xl font-bold uppercase text-center border-b border-island-sand/30 pb-4">Створення Вижилого</h2>
-              
-              <div className="space-y-4">
-                <div className="space-y-1">
-                  <label className="text-[10px] uppercase opacity-60">ID Сесії (Код сигналу)</label>
-                  <input 
-                    type="text" 
-                    value={sessionId}
-                    onChange={(e) => setSessionId(e.target.value)}
-                    placeholder="Напр. rcfm0pn"
-                    className="w-full bg-black/50 border border-island-sand p-3 text-island-sand focus:outline-none text-sm"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] uppercase opacity-60">Ім'я персонажа</label>
-                  <input 
-                    type="text" 
-                    id="char-name"
-                    placeholder="Як вас звати?"
-                    className="w-full bg-black/50 border border-island-sand p-3 text-island-sand focus:outline-none text-sm"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] uppercase opacity-60">Стартовий предмет</label>
-                  <input 
-                    type="text" 
-                    id="char-item"
-                    placeholder="Що ви встигли вхопити?"
-                    className="w-full bg-black/50 border border-island-sand p-3 text-island-sand focus:outline-none text-sm"
-                  />
-                </div>
-                
-                <button 
-                  onClick={() => {
-                    const name = (document.getElementById('char-name') as HTMLInputElement).value;
-                    const item = (document.getElementById('char-item') as HTMLInputElement).value;
-                    if (name) joinSession(name, item);
-                    else alert('Введіть хоча б ім\'я!');
-                  }}
-                  className="w-full py-4 bg-island-ocean hover:bg-island-ocean/80 text-island-sand border border-island-sand font-bold transition-all uppercase"
-                >
-                  Розпочати Виживання
-                </button>
-                <button onClick={() => setView('home')} className="w-full text-xs opacity-40 hover:opacity-100 uppercase underline">Повернутися</button>
-              </div>
-           </div>
-        </main>
-      )}
-
-      {view === 'game' && (
-        <main className="w-full max-w-6xl grid grid-cols-1 md:grid-cols-4 gap-4 flex-1 items-start px-4 z-10">
-          <section className={(isGM ? 'md:col-span-2' : 'md:col-span-3') + ' flex flex-col space-y-2 order-1'}>
-            <div className="flex justify-between items-center text-[10px] uppercase opacity-60 px-1">
-               <div className="flex space-x-4">
-                 <span className="text-island-ocean font-bold">{gmSession?.islandName ?? 'Острів'} · код {sessionId}</span>
-                 <button onClick={leaveSession} className="hover:text-red-400 underline">[Залишити]</button>
-               </div>
-               <span className={connected ? 'text-island-forest' : 'text-red-500'}>
-                 {connected ? "● Стабільний зв'язок" : "○ Пошук сигналу..."}
-               </span>
-            </div>
-
-            <StatusBar session={gmSession as unknown as StatusSession} gm={isGM && socket ? { socket, sessionId, gmKey } : undefined} />
-            <div 
-              ref={scrollRef}
-              className="flex-1 min-h-[450px] max-h-[65vh] md:max-h-[75vh] overflow-y-auto bg-black/70 border-2 border-island-sand p-4 text-xs md:text-sm shadow-inner space-y-2 custom-scrollbar"
-            >
-              {logs.map((log, i) => (
-                <div key={i} className="animate-in fade-in slide-in-from-left-2 duration-300">
-                  <span className="opacity-30 text-[10px] mr-2">[{new Date(log.timestamp).toLocaleTimeString()}]</span>
-                  {log.type === 'system' && (
-                    <span className="text-island-forest italic bg-island-forest/5 px-1">
-                      <span className="mr-2">»</span> {log.message}
-                    </span>
-                  )}
-                  {log.type === 'chat' && (
-                    <div className="inline">
-                      <span className="text-island-ocean font-bold">{log.sender}: </span>
-                      <span className="text-island-sand">{log.message}</span>
-                    </div>
-                  )}
-                  {log.type === 'emote' && (
-                    <span className="text-pink-300 italic opacity-90">
-                      * {log.sender} {log.message} *
-                    </span>
-                  )}
-                  {log.type === 'roll' && (
-                    <div className="bg-yellow-900/10 border-l-2 border-yellow-500/50 pl-2 py-1 my-1">
-                      <span className="text-yellow-400 font-bold">
-                        🎲 {log.sender} кинув {log.dice} і отримав: <span className="text-lg underline ml-1">{log.result}</span>
-                      </span>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <div className="flex space-x-2">
-              <input 
-                type="text" 
-                value={inputValue}
-                onChange={(e) => setInputValue(e.target.value)}
-                placeholder="Введіть команду (/roll, /emote) або повідомлення..."
-                className="flex-1 bg-black/40 border-2 border-island-sand p-3 text-island-sand focus:outline-none focus:border-island-ocean text-xs md:text-sm"
-                onKeyDown={(e) => { if (e.key === 'Enter') sendMessage() }}
-              />
-              <button 
-                onClick={sendMessage}
-                className="px-4 md:px-8 bg-island-forest/80 hover:bg-island-forest text-island-sand border-2 border-island-sand font-bold transition-all active:scale-95 text-xs md:text-sm uppercase"
-              >
-                Надіслати
-              </button>
-            </div>
-          </section>
-
-          <aside className={(isGM ? 'md:col-span-2' : 'md:col-span-1') + ' space-y-4 order-2'}>
-            {isGM && socket && <GMPanel socket={socket} sessionId={sessionId} gmKey={gmKey} session={gmSession} />}
-            <div className="bg-black/40 border border-island-sand p-4 rounded-sm shadow-xl backdrop-blur-sm">
-               <h2 className="text-xs font-bold uppercase border-b border-island-sand/30 mb-3 pb-1">Поточний стан</h2>
-               {isGM ? (
-                 <div className="text-xs space-y-2">
-                    <p className="text-island-ocean font-bold">Ви — Провідник</p>
-                    <p className="opacity-60 text-[10px]">Очікуйте на нових вижилих...</p>
-                 </div>
-               ) : (
-                 <div className="space-y-3 text-xs">
-                    <div>
-                      <div className="flex justify-between mb-1 text-[10px]">
-                         <span>Здоров'я {myCharacter?.name}:</span>
-                         <span>{myCharacter?.hp || 10}/{myCharacter?.maxHp || 10}</span>
-                      </div>
-                      <div className="w-full bg-gray-900 h-1.5 border border-island-sand/20">
-                         <div 
-                           className="bg-red-600 h-full transition-all duration-500" 
-                           style={{ width: `${((myCharacter?.hp || 10) / (myCharacter?.maxHp || 10)) * 100}%` }}
-                         ></div>
-                      </div>
-                    </div>
-                    <div className="flex justify-between items-center text-[10px]">
-                       <span className="opacity-60 uppercase">Ресурси:</span>
-                       <span className="text-island-ocean">🍗 {myCharacter?.food} | 💧 {myCharacter?.water}</span>
-                    </div>
-                    <div className="flex gap-2">
-                      {['1d6', '1d20'].map((d) => (
-                        <button key={d}
-                          onClick={() => socket?.emit('send-message', { sessionId, message: '/roll ' + d })}
-                          className="flex-1 py-2 bg-yellow-900/20 hover:bg-yellow-900/40 border border-yellow-500/50 text-yellow-400 font-bold text-[10px] uppercase transition-all"
-                        >
-                          🎲 Кинути {d.slice(1)}
-                        </button>
-                      ))}
-                    </div>
-                 </div>
-               )}
-            </div>
-
-            {!isGM && socket && myCharacter && (
-              <PlayerInventory socket={socket} sessionId={sessionId} meId={myCharacter.id} session={gmSession as unknown as PlayerSession} />
-            )}
-          </aside>
-        </main>
-      )}
-
-      <footer className="mt-auto pt-8 pb-4 w-full max-w-4xl text-center opacity-40">
-         <div className="h-px bg-gradient-to-r from-transparent via-island-sand/20 to-transparent w-full mb-4"></div>
-         <p className="text-[10px] uppercase tracking-widest italic px-4">
-           Загублені в океані часу.
-         </p>
-      </footer>
-
-      <style dangerouslySetInnerHTML={{ __html: `
-        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: rgba(0,0,0,0.1); }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: #f2d2a9; }
-        @keyframes fade-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
-        .animate-in { animation: fade-in 0.4s ease-out; }
-      `}} />
-    </div>
+    </main>
   )
 }
 

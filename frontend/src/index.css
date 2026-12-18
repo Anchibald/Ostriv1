@@ -1,17 +1,70 @@
 @import "tailwindcss";
-@config "../tailwind.config.js";
 
-body {
-  margin: 0;
-  display: flex;
-  place-items: center;
-  min-width: 320px;
-  min-height: 100vh;
-  background-color: #5d4037; /* Колір вивітреного дерева як фон */
-  color: #f2d2a9; /* Пісочно-жовтий як основний текст */
-  font-family: 'Courier New', Courier, monospace; /* Термінальний шрифт */
+/* Палітра й форм-фактор — зі старої версії гри (/Users/admin/Ostriv/client) */
+@theme {
+  --color-ocean-950: #020617;
+  --color-ocean-900: #0f172a;
+  --color-ocean-800: #1e293b;
+  --color-ocean-700: #334155;
+  --color-ocean-600: #475569;
+  --color-ocean-500: #64748b;
+  --color-ocean-400: #94a3b8;
+
+  --color-sand-100: #fefce8;
+  --color-sand-200: #fff7ed;
+  --color-sand-300: #fed7aa;
+
+  --color-jungle-500: #22c55e;
+  --color-jungle-600: #16a34a;
+  --color-jungle-900: #14532d;
+
+  --color-fire-400: #fb923c;
+  --color-fire-500: #f97316;
+  --color-fire-600: #ea580c;
+
+  --color-water-400: #38bdf8;
+  --color-water-500: #0ea5e9;
+  --color-water-700: #0369a1;
+  --color-water-800: #075985;
+  --color-water-900: #0c4a6e;
+
+  --font-sans: Outfit, Inter, system-ui, sans-serif;
+  --font-serif: "Crimson Text", Georgia, serif;
 }
 
-#root {
-  width: 100%;
+@layer base {
+  html { color-scheme: dark; }
+  body {
+    @apply bg-ocean-950 text-sand-100 font-sans antialiased;
+    background-image: radial-gradient(circle at top right, #1e293b 0%, #020617 70%);
+    background-attachment: fixed;
+    min-height: 100vh;
+    margin: 0;
+  }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-fire-500); outline-offset: 2px; }
 }
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold tracking-wide transition-all duration-150 active:scale-95 disabled:opacity-40 disabled:active:scale-100 text-sm uppercase min-h-11;
+  }
+  .btn-primary { @apply bg-fire-500 hover:bg-fire-400 text-white shadow-lg shadow-fire-500/20; }
+  .btn-water { @apply bg-water-900 hover:bg-water-800 text-sand-100 border border-water-700 shadow-lg shadow-water-500/10; }
+  .btn-secondary { @apply bg-ocean-800 hover:bg-ocean-700 text-sand-200 border border-ocean-700; }
+  .btn-ghost { @apply text-ocean-400 hover:text-sand-100 hover:bg-ocean-800; }
+  .btn-icon { @apply inline-flex items-center justify-center w-9 h-9 rounded-lg bg-ocean-800 hover:bg-ocean-700 border border-ocean-700 text-sand-200 active:scale-90 transition-all disabled:opacity-40; }
+  .card { @apply bg-ocean-900/80 backdrop-blur-md border border-ocean-700/50 rounded-2xl p-5 shadow-2xl shadow-black/40; }
+  .label { @apply text-[11px] font-bold text-ocean-400 uppercase tracking-widest; }
+  .input {
+    @apply bg-ocean-950/60 border border-ocean-700 rounded-xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-fire-500/50 w-full text-sand-100 placeholder-ocean-600;
+  }
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-track { @apply bg-ocean-950; }
+  ::-webkit-scrollbar-thumb { @apply bg-ocean-700 rounded-full; }
+}
+
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.animate-rise { animation: rise .35s ease-out; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
