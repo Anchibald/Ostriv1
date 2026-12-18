@@ -1,6 +1,18 @@
 import Fastify from 'fastify';
 import socketio from 'fastify-socket.io';
+import type { Server as IOServer } from 'socket.io';
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    io: IOServer;
+  }
+}
 import { JSONFilePreset } from 'lowdb/node';
+import { ISLAND_EVENTS, TIDE_ITEMS } from './data/islandTables.js';
+import { DeckState, draw, emptyDeck, ensureDeck, rerollLast, undoLast } from './game/deck.js';
+
+const EVENT_IDS = ISLAND_EVENTS.map((e) => e.id);
+const TIDE_IDS = TIDE_ITEMS.map((i) => i.id);
 
 interface InventoryItem {
   id: string;
@@ -46,6 +58,10 @@ interface SessionData {
   };
   players: Record<string, Character>;
   logs: LogEntry[];
+  /** колода подій дня (29 подій, без повторів) */
+  eventDeck?: DeckState;
+  /** колода припливу (17 предметів, без повторів) */
+  tideDeck?: DeckState;
 }
 
 interface Data {
@@ -112,6 +128,8 @@ export function buildApp(opts = {}) {
           timer: { duration: 0, remaining: 0, isRunning: false },
           campInventory: { food: 0, water: 0, items: [] },
           players: {},
+          eventDeck: emptyDeck(),
+          tideDeck: emptyDeck(),
           logs: [{
             type: 'system',
             message: `Експедиція на ${islandName} розпочалася. ID: ${sessionId}`,
@@ -150,7 +168,7 @@ export function buildApp(opts = {}) {
 
       // Гравець створює персонажа та приєднується
       socket.on('join-session', async ({ sessionId, name, startingItem }, callback) => {
-        const session = database.data.sessions[sessionId];
+        const session = database.data.sessions[sessionId] as SessionData | undefined;
         if (session) {
           socket.join(sessionId);
           let character = Object.values(session.players).find(p => p.name === name);
@@ -183,6 +201,107 @@ export function buildApp(opts = {}) {
           callback({ success: false, error: 'Session not found' });
         }
       });
+
+
+      // ===== Події дня і приплив (тільки ведучий, з перевіркою gmKey) =====
+      const gmSession = (sessionId: string, gmKey: string): SessionData | null => {
+        const s = database.data.sessions[sessionId] as SessionData | undefined;
+        if (!s || s.gmKey !== gmKey) return null;
+        s.eventDeck = ensureDeck(s.eventDeck);
+        s.tideDeck = ensureDeck(s.tideDeck);
+        return s;
+      };
+      const sysLog = (s: SessionData, sessionId: string, message: string) => {
+        const log: LogEntry = { type: 'system', message, timestamp: new Date().toISOString() };
+        s.logs.push(log);
+        fastify.io.to(sessionId).emit('new-log', log);
+      };
+      const publish = async (s: SessionData, sessionId: string) => {
+        await database.write();
+        fastify.io.to(sessionId).emit('session-update', s);
+      };
+      const reply = (cb: any, payload: any) => { if (typeof cb === 'function') cb(payload); };
+      const eventText = (id: number) => { const e = ISLAND_EVENTS.find((x) => x.id === id)!; return `${e.name}. ${e.desc}`; };
+      const tideText = (id: number) => { const t = TIDE_ITEMS.find((x) => x.id === id)!; return `${t.name}${t.harmful ? ' (шкідливий!)' : ''}. ${t.desc}`; };
+
+      // «Новий день»: перша подія — на день 1, далі день +1 і нова подія з колоди
+      socket.on('gm-next-day', async ({ sessionId, gmKey }, cb) => {
+        const s = gmSession(sessionId, gmKey);
+        if (!s) return reply(cb, { success: false, error: 'Немає доступу' });
+        const deck = s.eventDeck!;
+        const r = draw(EVENT_IDS, deck);
+        if (r.id == null) return reply(cb, { success: false, error: 'Усі події вимкнені' });
+        if (deck.history.length) s.day += 1;
+        deck.history.push({ day: s.day, id: r.id });
+        if (r.reshuffled) sysLog(s, sessionId, 'Колоду подій перетасовано.');
+        sysLog(s, sessionId, `☀️ День ${s.day}. Подія: ${eventText(r.id)}`);
+        await publish(s, sessionId);
+        reply(cb, { success: true, day: s.day, event: ISLAND_EVENTS.find((e) => e.id === r.id) });
+      });
+
+      socket.on('gm-reroll-event', async ({ sessionId, gmKey }, cb) => {
+        const s = gmSession(sessionId, gmKey);
+        if (!s) return reply(cb, { success: false, error: 'Немає доступу' });
+        const r = rerollLast(EVENT_IDS, s.eventDeck!);
+        if (!r.entry || r.id == null) return reply(cb, { success: false, error: 'Нічого перекидати' });
+        sysLog(s, sessionId, `🔄 Подію дня ${r.entry.day} перекинуто: ${eventText(r.id)}`);
+        await publish(s, sessionId);
+        reply(cb, { success: true, event: ISLAND_EVENTS.find((e) => e.id === r.id) });
+      });
+
+      socket.on('gm-undo-event', async ({ sessionId, gmKey }, cb) => {
+        const s = gmSession(sessionId, gmKey);
+        if (!s) return reply(cb, { success: false, error: 'Немає доступу' });
+        const last = undoLast(s.eventDeck!);
+        if (!last) return reply(cb, { success: false, error: 'Нічого скасовувати' });
+        if (s.eventDeck!.history.length) s.day = Math.max(1, last.day - 1);
+        sysLog(s, sessionId, `↩️ Подію дня ${last.day} скасовано.`);
+        await publish(s, sessionId);
+        reply(cb, { success: true, day: s.day });
+      });
+
+      // Увімкнути/вимкнути події в колоді: off — список id вимкнених подій
+      socket.on('gm-set-event-off', async ({ sessionId, gmKey, off }, cb) => {
+        const s = gmSession(sessionId, gmKey);
+        if (!s) return reply(cb, { success: false, error: 'Немає доступу' });
+        s.eventDeck!.off = Array.isArray(off) ? off.filter((n: any) => EVENT_IDS.includes(n)) : [];
+        await publish(s, sessionId);
+        reply(cb, { success: true, off: s.eventDeck!.off });
+      });
+
+      // Приплив: предмет з колоди; якщо вказано гравця — кладеться йому в інвентар
+      socket.on('gm-tide', async ({ sessionId, gmKey, playerId }, cb) => {
+        const s = gmSession(sessionId, gmKey);
+        if (!s) return reply(cb, { success: false, error: 'Немає доступу' });
+        const r = draw(TIDE_IDS, s.tideDeck!);
+        const item = TIDE_ITEMS.find((t) => t.id === r.id)!;
+        const player = playerId ? s.players[playerId] : undefined;
+        s.tideDeck!.history.push({ day: s.day, id: item.id, playerName: player?.name });
+        if (player) player.inventory.push({ id: Math.random().toString(36).substring(2, 9), name: item.name, quantity: 1 });
+        if (r.reshuffled) sysLog(s, sessionId, 'Предмети припливу перетасовано.');
+        sysLog(s, sessionId, `🌊 Приплив${player ? ` для ${player.name}` : ''}: ${tideText(item.id)}`);
+        await publish(s, sessionId);
+        reply(cb, { success: true, item, playerName: player?.name });
+      });
+
+      socket.on('gm-undo-tide', async ({ sessionId, gmKey }, cb) => {
+        const s = gmSession(sessionId, gmKey);
+        if (!s) return reply(cb, { success: false, error: 'Немає доступу' });
+        const last = undoLast(s.tideDeck!);
+        if (!last) return reply(cb, { success: false, error: 'Нічого скасовувати' });
+        const item = TIDE_ITEMS.find((t) => t.id === last.id)!;
+        if (last.playerName) {
+          const p = Object.values(s.players).find((x) => x.name === last.playerName);
+          const idx = p ? p.inventory.findIndex((i) => i.name === item.name) : -1;
+          if (p && idx >= 0) p.inventory.splice(idx, 1);
+        }
+        sysLog(s, sessionId, `↩️ Приплив скасовано: ${item.name}`);
+        await publish(s, sessionId);
+        reply(cb, { success: true });
+      });
+
+      // Таблиці для екрана ведучого (колода, опис подій і предметів)
+      socket.on('get-island-tables', (cb) => reply(cb, { events: ISLAND_EVENTS, tide: TIDE_ITEMS }));
 
       socket.on('send-message', async ({ sessionId, message }) => {
         const session = database.data.sessions[sessionId];

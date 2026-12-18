@@ -1,1 +1,7 @@
 db.json
+node_modules/
+.tap/
+dist/
+frontend/node_modules/
+frontend/dist/
+.env
