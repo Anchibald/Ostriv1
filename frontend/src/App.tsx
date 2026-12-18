@@ -102,7 +102,15 @@ function App() {
     socket?.emit('get-sessions', gmKeys(), setSessions)
   }
 
-  const offline = !connected && (
+  // Банер «немає зв'язку» — лише якщо зв'язку немає довше 2 с (а не на мить під час завантаження)
+  const [lost, setLost] = useState(false)
+  useEffect(() => {
+    if (connected) { setLost(false); return }
+    const t = setTimeout(() => setLost(true), 2000)
+    return () => clearTimeout(t)
+  }, [connected])
+
+  const offline = lost && (
     <div className="fixed top-3 left-1/2 -translate-x-1/2 z-40 bg-fire-600 text-white text-sm font-bold px-4 py-2 rounded-full shadow-lg" role="status">
       Немає зв'язку з островом… перепідключаємось
     </div>
