@@ -36,22 +36,15 @@ test('real-time sync: messages and dice rolls', async (t) => {
   t.equal(receivedMsg.message, 'Привіт, я вижив!', 'GM should receive player message');
   t.equal(receivedMsg.type, 'chat', 'Message type should be chat');
 
-  // Тест кидка кубика: GM надсилає, гравець отримує
+  // Тест кидка кубика: гравець кидає d6 командою, GM бачить результат
   const rollPromise = new Promise<any>((resolve) => {
-    playerClient.on('new-log', function listener(data) {
-      if (data.type === 'roll') {
-        playerClient.off('new-log', listener);
-        resolve(data);
-      }
-    });
+    gmClient.on('new-log', (data) => { if (data.type === 'roll') resolve(data); });
   });
-
-  gmClient.emit('send-roll', { sessionId, result: '20', dice: '1d20' });
-
+  playerClient.emit('send-message', { sessionId, message: '/roll 1d6' });
   const receivedRoll = await rollPromise;
-  t.equal(receivedRoll.dice, '1d20', 'Player should receive dice type');
-  t.equal(receivedRoll.result, '20', 'Player should receive roll result');
-  t.equal(receivedRoll.type, 'roll', 'Message type should be roll');
+  t.equal(receivedRoll.dice, '1d6', 'GM should receive dice type');
+  const n = Number(receivedRoll.result);
+  t.ok(n >= 1 && n <= 6, 'd6 result is 1..6');
 
   gmClient.close();
   playerClient.close();
