@@ -8,7 +8,7 @@ interface TideItem { id: number; name: string; desc: string; harmful: boolean; i
 interface DeckEntry { day: number; id: number; playerName?: string }
 interface Deck { used: number[]; off: number[]; history: DeckEntry[] }
 interface Player { id: string; name: string; hp: number; maxHp: number; food: number; water: number; hasShelter: boolean; inventory: { name: string; quantity: number }[] }
-export interface GMSession { islandName: string; day: number; players: Record<string, Player>; eventDeck?: Deck; tideDeck?: Deck }
+export interface GMSession { islandName: string; day: number; players: Record<string, Player>; eventDeck?: Deck; tideDeck?: Deck; campInventory?: { food: number; water: number; items: { id: string; name: string; quantity: number }[] } }
 
 const btn = 'px-3 py-2 border-2 border-island-sand font-bold text-xs uppercase transition-all active:scale-95 disabled:opacity-30'
 
@@ -82,7 +82,11 @@ export function GMPanel({ socket, sessionId, gmKey, session }: { socket: Socket;
 
       <div className="bg-black/40 border border-island-sand p-4 space-y-2">
         <h2 className="text-sm font-bold uppercase">👥 Вижилі ({players.length})</h2>
-        {players.length === 0 && <p className="text-xs italic opacity-60">Поки нікого. Дайте гравцям посилання: {window.location.origin}/?s={sessionId}</p>}
+        <div className="flex gap-2 items-center text-[10px]">
+          <span className="truncate opacity-70">Посилання для гравців: {window.location.origin}/?s={sessionId}</span>
+          <button className="px-2 py-1 border border-island-sand shrink-0 uppercase" onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/?s=${sessionId}`)}>Копіювати</button>
+        </div>
+        {players.length === 0 && <p className="text-xs italic opacity-60">Поки нікого.</p>}
         <ul className="text-xs space-y-3">
           {players.map((p) => (
             <li key={p.id} className={'border-t border-island-sand/20 pt-2 space-y-1' + (p.hp === 0 ? ' opacity-40' : '')}>
@@ -101,6 +105,12 @@ export function GMPanel({ socket, sessionId, gmKey, session }: { socket: Socket;
             </li>
           ))}
         </ul>
+      </div>
+
+      <div className="bg-black/40 border border-island-sand p-4 space-y-1 text-xs">
+        <h2 className="text-sm font-bold uppercase">🏕 Табір</h2>
+        <p>🍗 {session?.campInventory?.food ?? 0} · 💧 {session?.campInventory?.water ?? 0}</p>
+        <p className="opacity-80">{(session?.campInventory?.items ?? []).map((i) => i.name + (i.quantity > 1 ? ` ×${i.quantity}` : '')).join(', ') || 'Предметів немає'}</p>
       </div>
 
       <details className="bg-black/40 border border-island-sand p-4">

@@ -203,9 +203,9 @@ function App() {
 
       <header className="w-full max-w-4xl flex flex-col items-center py-6 z-10">
         <h1 className="text-3xl md:text-5xl font-bold uppercase tracking-widest border-b-4 border-island-sand pb-2 mb-2 text-center drop-shadow-lg">
-          Island Survival
+          Острів
         </h1>
-        <p className="text-[10px] md:text-xs opacity-60 uppercase tracking-[0.3em]">Logbook Digital System</p>
+        <p className="text-[10px] md:text-xs opacity-60 uppercase tracking-[0.3em]">Журнал виживання</p>
       </header>
 
       {view === 'home' && (
@@ -216,13 +216,13 @@ function App() {
                 onClick={loadSessions}
                 className="w-full py-4 bg-island-forest/80 hover:bg-island-forest border-2 border-island-sand font-bold transition-all uppercase"
               >
-                Провідник (GM)
+                Ведучий
               </button>
               <button 
                 onClick={startJoin}
                 className="w-full py-4 bg-island-ocean/80 hover:bg-island-ocean border-2 border-island-sand font-bold transition-all uppercase"
               >
-                Вижилий (Player)
+                Гравець
               </button>
            </div>
         </main>
@@ -264,7 +264,7 @@ function App() {
                         }}
                         className="flex-1 py-2 bg-island-sand text-island-wood font-bold text-xs uppercase"
                       >
-                        Зайти як Майстер
+                        Зайти як ведучий
                       </button>
                       <button 
                         onClick={() => deleteSession(s.id)}
@@ -337,7 +337,7 @@ function App() {
           <section className={(isGM ? 'md:col-span-2' : 'md:col-span-3') + ' flex flex-col space-y-2 order-1'}>
             <div className="flex justify-between items-center text-[10px] uppercase opacity-60 px-1">
                <div className="flex space-x-4">
-                 <span className="text-island-ocean font-bold">Острів: {sessionId}</span>
+                 <span className="text-island-ocean font-bold">{gmSession?.islandName ?? 'Острів'} · код {sessionId}</span>
                  <button onClick={leaveSession} className="hover:text-red-400 underline">[Залишити]</button>
                </div>
                <span className={connected ? 'text-island-forest' : 'text-red-500'}>
@@ -393,7 +393,7 @@ function App() {
                 onClick={sendMessage}
                 className="px-4 md:px-8 bg-island-forest/80 hover:bg-island-forest text-island-sand border-2 border-island-sand font-bold transition-all active:scale-95 text-xs md:text-sm uppercase"
               >
-                Send
+                Надіслати
               </button>
             </div>
           </section>
