@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
 import { GMPanel, type GMSession } from './GMPanel'
+import { PlayerInventory, type PlayerSession } from './PlayerInventory'
 
 interface InventoryItem {
   id: string;
@@ -93,6 +94,7 @@ function App() {
             setSessionId(savedId);
             setIsGM(false);
             setMyCharacter(res.session.players[res.characterId]);
+            setGmSession(res.session);
             setLogs(res.session.logs);
             setView('game');
           }
@@ -165,6 +167,7 @@ function App() {
       socket.emit('join-session', { sessionId, name, startingItem }, (res: any) => {
         if (res.success) {
           setMyCharacter(res.session.players[res.characterId]);
+          setGmSession(res.session);
           setLogs(res.session.logs);
           localStorage.setItem('island_survival_player', JSON.stringify({ sessionId, name, startingItem, playerId: res.characterId }));
           localStorage.removeItem('island_survival_gm');
@@ -434,19 +437,8 @@ function App() {
                )}
             </div>
 
-            {!isGM && (
-              <div className="bg-black/40 border border-island-sand p-4 rounded-sm shadow-xl backdrop-blur-sm">
-                 <h2 className="text-xs font-bold uppercase border-b border-island-sand/30 mb-3 pb-1">Інвентар</h2>
-                 <ul className="text-[10px] space-y-1 opacity-80">
-                    {myCharacter?.inventory.map((item, i) => (
-                      <li key={i} className="flex items-center justify-between">
-                        <span><span className="text-island-forest mr-1">▸</span> {item.name}</span>
-                        <span className="opacity-40">x{item.quantity}</span>
-                      </li>
-                    ))}
-                    {(!myCharacter?.inventory || myCharacter.inventory.length === 0) && <li className="italic opacity-40">Кишені порожні...</li>}
-                 </ul>
-              </div>
+            {!isGM && socket && myCharacter && (
+              <PlayerInventory socket={socket} sessionId={sessionId} meId={myCharacter.id} session={gmSession as unknown as PlayerSession} />
             )}
           </aside>
         </main>

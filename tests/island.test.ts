@@ -77,5 +77,24 @@ test('події дня і приплив через сервер', async (t) =>
   t.ok(sh.player.hasShelter);
   t.equal(sh.player.hp, sh.player.maxHp, 'здоров\'я не більше максимуму');
 
+  // Інвентар, передачі, табір
+  const pB = Client(url, { transports: ['websocket'] });
+  const joinB = await call(pB, 'join-session', { sessionId, name: 'Тарас' });
+  const sess = () => call(gm, 'reconnect-gm', { sessionId, gmKey }).then((r) => r.session);
+  t.ok((await call(player, 'player-inventory', { sessionId, action: 'add', name: 'Палиця' })).success);
+  let olya = (await sess()).players[playerId];
+  const stick = olya.inventory.find((i: any) => i.name === 'Палиця');
+  await call(player, 'player-inventory', { sessionId, action: 'inc', itemId: stick.id });
+  t.ok((await call(player, 'player-transfer', { sessionId, to: joinB.characterId, itemId: stick.id })).success);
+  t.ok((await call(player, 'player-transfer', { sessionId, to: 'camp', resource: 'water' })).success);
+  let st = await sess();
+  t.equal(st.players[playerId].inventory.find((i: any) => i.name === 'Палиця').quantity, 1, 'у відправника лишилась 1 палиця');
+  t.equal(st.players[joinB.characterId].inventory[0].name, 'Палиця', 'отримувач має палицю');
+  t.equal(st.campInventory.water, 1, 'вода в таборі');
+  t.ok((await call(pB, 'camp-take', { sessionId, resource: 'water' })).success);
+  t.notOk((await call(pB, 'camp-take', { sessionId, resource: 'water' })).success, 'табір порожній');
+  t.notOk((await call(gm, 'player-transfer', { sessionId, to: 'camp', resource: 'food' })).success, 'ведучий без персонажа не передає');
+  pB.close();
+
   await call(gm, 'delete-session', { sessionId, gmKey });
 });

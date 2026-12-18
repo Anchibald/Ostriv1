@@ -351,6 +351,97 @@ export function buildApp(opts = {}) {
       // Таблиці для екрана ведучого (колода, опис подій і предметів)
       socket.on('get-island-tables', (cb) => reply(cb, { events: ISLAND_EVENTS, tide: TIDE_ITEMS }));
 
+
+      // ===== Інвентар гравця, передачі і табір (діє гравець цього сокета) =====
+      const me = (sessionId: string) => {
+        const s = database.data.sessions[sessionId] as SessionData | undefined;
+        const p = s && socket.data.playerId ? s.players[socket.data.playerId] : undefined;
+        return s && p ? { s, p } : null;
+      };
+      const newItemId = () => Math.random().toString(36).substring(2, 9);
+      const addTo = (inv: InventoryItem[], name: string, qty = 1) => {
+        const ex = inv.find((i) => i.name.toLowerCase() === name.toLowerCase());
+        if (ex) ex.quantity += qty; else inv.push({ id: newItemId(), name, quantity: qty });
+      };
+      const takeFrom = (inv: InventoryItem[], itemId: string, qty = 1): InventoryItem | null => {
+        const it = inv.find((i) => i.id === itemId);
+        if (!it || it.quantity < qty) return null;
+        it.quantity -= qty;
+        if (it.quantity === 0) inv.splice(inv.indexOf(it), 1);
+        return it;
+      };
+
+      // action: 'add' (name) | 'inc' | 'dec' (itemId)
+      socket.on('player-inventory', async ({ sessionId, action, itemId, name }, cb) => {
+        const m = me(sessionId);
+        if (!m) return reply(cb, { success: false, error: 'Гравця не знайдено' });
+        const { s, p } = m;
+        if (action === 'add') {
+          const n = String(name || '').trim().slice(0, 60);
+          if (!n) return reply(cb, { success: false, error: 'Порожня назва' });
+          addTo(p.inventory, n);
+          sysLog(s, sessionId, `🎒 ${p.name} додає: ${n}`);
+        } else if (action === 'inc') {
+          const it = p.inventory.find((i) => i.id === itemId);
+          if (!it) return reply(cb, { success: false, error: 'Немає предмета' });
+          it.quantity += 1;
+        } else if (action === 'dec') {
+          const it = takeFrom(p.inventory, itemId);
+          if (!it) return reply(cb, { success: false, error: 'Немає предмета' });
+          if (it.quantity === 0) sysLog(s, sessionId, `🎒 ${p.name} більше не має: ${it.name}`);
+        } else return reply(cb, { success: false, error: 'Невідома дія' });
+        await publish(s, sessionId);
+        reply(cb, { success: true });
+      });
+
+      // Передати: to = playerId або 'camp'; або itemId, або resource ('food' | 'water')
+      socket.on('player-transfer', async ({ sessionId, to, itemId, resource }, cb) => {
+        const m = me(sessionId);
+        if (!m) return reply(cb, { success: false, error: 'Гравця не знайдено' });
+        const { s, p } = m;
+        const target = to === 'camp' ? null : s.players[to];
+        if (to !== 'camp' && (!target || target.id === p.id)) return reply(cb, { success: false, error: 'Немає отримувача' });
+        const whom = target ? target.name : 'табір';
+        let what: string;
+        if (resource === 'food' || resource === 'water') {
+          const r: 'food' | 'water' = resource;
+          if (p[r] < 1) return reply(cb, { success: false, error: 'Нічого передавати' });
+          p[r] -= 1;
+          if (target) target[r] += 1; else s.campInventory[r] += 1;
+          what = resource === 'food' ? '1 🍗' : '1 💧';
+        } else {
+          const it = takeFrom(p.inventory, itemId);
+          if (!it) return reply(cb, { success: false, error: 'Немає предмета' });
+          addTo(target ? target.inventory : s.campInventory.items, it.name);
+          what = it.name;
+        }
+        sysLog(s, sessionId, `🤝 ${p.name} → ${whom}: ${what}`);
+        await publish(s, sessionId);
+        reply(cb, { success: true });
+      });
+
+      // Взяти з табору: itemId або resource
+      socket.on('camp-take', async ({ sessionId, itemId, resource }, cb) => {
+        const m = me(sessionId);
+        if (!m) return reply(cb, { success: false, error: 'Гравця не знайдено' });
+        const { s, p } = m;
+        let what: string;
+        if (resource === 'food' || resource === 'water') {
+          const r: 'food' | 'water' = resource;
+          if (s.campInventory[r] < 1) return reply(cb, { success: false, error: 'У таборі порожньо' });
+          s.campInventory[r] -= 1; p[r] += 1;
+          what = resource === 'food' ? '1 🍗' : '1 💧';
+        } else {
+          const it = takeFrom(s.campInventory.items, itemId);
+          if (!it) return reply(cb, { success: false, error: 'У таборі цього немає' });
+          addTo(p.inventory, it.name);
+          what = it.name;
+        }
+        sysLog(s, sessionId, `🏕 ${p.name} бере з табору: ${what}`);
+        await publish(s, sessionId);
+        reply(cb, { success: true });
+      });
+
       socket.on('send-message', async ({ sessionId, message }) => {
         const session = database.data.sessions[sessionId];
         if (!session) return;
