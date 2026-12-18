@@ -108,14 +108,19 @@ export function buildApp(opts = {}) {
 
     fastify.io.on('connection', (socket) => {
       // GM отримує список своїх сесій (за gmKey, але для MVP поки що всі сесії)
-      socket.on('get-sessions', async (callback) => {
-        const sessionsList = Object.entries(database.data.sessions).map(([id, data]: [string, any]) => ({
-          id,
-          islandName: data.islandName,
-          createdAt: data.createdAt,
-          playersCount: Object.keys(data.players).length
-        }));
-        callback(sessionsList);
+      // Ведучий бачить лише острови, ключі яких збережені в його браузері: keys = { sessionId: gmKey }
+      socket.on('get-sessions', async (keys: Record<string, string> | ((l: unknown) => void), cb?: (l: unknown) => void) => {
+        const callback = typeof keys === 'function' ? keys : cb;
+        const own = typeof keys === 'object' && keys ? keys : {};
+        const sessionsList = Object.entries(database.data.sessions as Record<string, SessionData>)
+          .filter(([id, data]) => own[id] && own[id] === data.gmKey)
+          .map(([id, data]) => ({
+            id,
+            islandName: data.islandName,
+            createdAt: data.createdAt,
+            playersCount: Object.keys(data.players).length
+          }));
+        callback?.(sessionsList);
       });
 
       // GM створює нову сесію

@@ -35,6 +35,16 @@ interface SessionInfo {
   playersCount: number;
 }
 
+// Ключі ведучого для всіх островів, створених у цьому браузері
+const gmKeys = (): Record<string, string> => {
+  try {
+    const keys = JSON.parse(localStorage.getItem('island_survival_gm_keys') || '{}');
+    const cur = JSON.parse(localStorage.getItem('island_survival_gm') || '{}');
+    if (cur.sessionId && cur.gmKey) keys[cur.sessionId] = cur.gmKey;
+    return keys;
+  } catch { return {}; }
+};
+
 function App() {
   const [socket, setSocket] = useState<Socket | null>(null)
   const [view, setView] = useState<'home' | 'gm_dashboard' | 'join' | 'game'>('home')
@@ -108,7 +118,7 @@ function App() {
 
   const loadSessions = () => {
     if (socket) {
-      socket.emit('get-sessions', (list: SessionInfo[]) => {
+      socket.emit('get-sessions', gmKeys(), (list: SessionInfo[]) => {
         setSessions(list)
         setView('gm_dashboard')
       })
@@ -123,6 +133,7 @@ function App() {
         setGmKey(res.gmKey)
         socket.emit('reconnect-gm', { sessionId: res.sessionId, gmKey: res.gmKey }, (r: any) => { if (r.success) { setGmSession(r.session); setLogs(r.session.logs) } })
         localStorage.setItem('island_survival_gm', JSON.stringify({ sessionId: res.sessionId, gmKey: res.gmKey }));
+        localStorage.setItem('island_survival_gm_keys', JSON.stringify({ ...gmKeys(), [res.sessionId]: res.gmKey }));
         localStorage.removeItem('island_survival_player');
         setView('game')
       })
@@ -130,16 +141,15 @@ function App() {
   }
 
   const deleteSession = (id: string) => {
-    const gmData = JSON.parse(localStorage.getItem('island_survival_gm') || '{}');
-    if (socket && gmData.sessionId === id) {
-      socket.emit('delete-session', { sessionId: id, gmKey: gmData.gmKey }, (res: { success: boolean }) => {
+    const key = gmKeys()[id];
+    if (!key) { alert('Ви можете видаляти лише острови, створені в цьому браузері.'); return; }
+    if (socket && confirm('Видалити цей острів назавжди?')) {
+      socket.emit('delete-session', { sessionId: id, gmKey: key }, (res: { success: boolean }) => {
         if (res.success) {
           setSessions(prev => prev.filter(s => s.id !== id))
           if (sessionId === id) leaveSession()
         }
       })
-    } else {
-      alert('Ви можете видаляти лише власні активні сесії у цьому браузері.')
     }
   }
 
@@ -241,8 +251,8 @@ function App() {
                    <div className="flex space-x-2">
                       <button 
                         onClick={() => {
-                          const gm = JSON.parse(localStorage.getItem('island_survival_gm') || '{}');
-                          if (gm.sessionId !== s.id) { alert('Ключ ведучого для цього острова є лише в тому браузері, де його створили.'); return; }
+                          const gm = { sessionId: s.id, gmKey: gmKeys()[s.id] };
+                          localStorage.setItem('island_survival_gm', JSON.stringify(gm));
                           socket?.emit('reconnect-gm', { sessionId: s.id, gmKey: gm.gmKey }, (r: any) => {
                             if (!r.success) return alert('Не вдалося зайти як ведучий.');
                             setSessionId(s.id); setIsGM(true); setGmKey(gm.gmKey); setGmSession(r.session); setLogs(r.session.logs); setView('game');
