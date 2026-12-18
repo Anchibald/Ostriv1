@@ -11,7 +11,7 @@
 | Код на комп'ютері | папка `/Users/admin/Ostriv1` |
 | **План розробки (головне)** | `conductor/tracks/full_ttrpg_20260323/plan.md` |
 | Опис гри і правила для агента | `conductor/product.md`, `conductor/workflow.md`, `conductor/tech-stack.md` |
-| Події дня і приплив | `src/data/islandTables.ts` (29 подій, 17 предметів) |
+| Події дня і приплив | `src/data/islandTables.ts` (29 подій, 30 предметів припливу) |
 | Сервер | `src/app.ts`, `src/index.ts` |
 | Екрани гри | `frontend/src/App.tsx` |
 | Тести | `tests/` |

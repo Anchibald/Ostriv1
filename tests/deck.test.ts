@@ -7,10 +7,10 @@ const ids = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 test('таблиці острова перенесено повністю', async (t) => {
   t.equal(ISLAND_EVENTS.length, 29, '29 подій');
   t.equal(ISLAND_EVENTS.filter((e) => e.isNew).length, 9, '9 нових подій');
-  t.equal(TIDE_ITEMS.length, 17, '17 предметів припливу');
+  t.equal(TIDE_ITEMS.length, 30, '30 предметів припливу');
   t.equal(TIDE_ITEMS.filter((i) => i.harmful).length, 3, '3 шкідливі');
   t.same(ISLAND_EVENTS.map((e) => e.id), ids(29), 'id подій 1..29 без пропусків');
-  t.same(TIDE_ITEMS.map((i) => i.id), ids(17), 'id предметів 1..17 без пропусків');
+  t.same(TIDE_ITEMS.map((i) => i.id), ids(30), 'id предметів 1..30 без пропусків');
 });
 
 test('колода не повторюється, доки не скінчиться', async (t) => {
