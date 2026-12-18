@@ -62,5 +62,20 @@ test('події дня і приплив через сервер', async (t) =>
   t.equal((await gotLog).sender, 'Оля', 'повідомлення підписане ім\'ям гравця, а не «Провідник»');
   player2.close();
 
+  // Споживання на новий день і ручні зміни ведучого
+  const before = (await call(gm, 'reconnect-gm', { sessionId, gmKey })).session.players[playerId];
+  await call(gm, 'gm-update-player', { sessionId, gmKey, playerId, delta: { food: -before.food } });
+  const nd = await call(gm, 'gm-next-day', { sessionId, gmKey });
+  const p1 = (await call(gm, 'reconnect-gm', { sessionId, gmKey })).session.players[playerId];
+  t.equal(p1.water, before.water - 1, 'вода −1 за день');
+  t.equal(p1.hp, before.hp - 2, 'без їжі й укриття −2 ❤️');
+  await call(gm, 'gm-undo-event', { sessionId, gmKey });
+  const p2 = (await call(gm, 'reconnect-gm', { sessionId, gmKey })).session;
+  t.equal(p2.players[playerId].hp, before.hp, '«Назад» повертає здоров\'я');
+  t.equal(p2.day, nd.day - 1, '«Назад» повертає день');
+  const sh = await call(gm, 'gm-update-player', { sessionId, gmKey, playerId, hasShelter: true, delta: { hp: 99 } });
+  t.ok(sh.player.hasShelter);
+  t.equal(sh.player.hp, sh.player.maxHp, 'здоров\'я не більше максимуму');
+
   await call(gm, 'delete-session', { sessionId, gmKey });
 });

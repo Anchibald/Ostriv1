@@ -65,6 +65,8 @@ interface SessionData {
   eventDeck?: DeckState;
   /** колода припливу (30 предметів, без повторів) */
   tideDeck?: DeckState;
+  /** стан гравців перед останнім «Новим днем» — щоб «Назад» скасував і споживання */
+  beforeDay?: { day: number; players: Record<string, Character> };
 }
 
 interface Data {
@@ -239,7 +241,22 @@ export function buildApp(opts = {}) {
         const deck = s.eventDeck!;
         const r = draw(EVENT_IDS, deck);
         if (r.id == null) return reply(cb, { success: false, error: 'Усі події вимкнені' });
-        if (deck.history.length) s.day += 1;
+        if (deck.history.length) {
+          // Новий день: споживання як у старій версії гри — по 1 їжі й воді; нестача їжі, води або укриття = −1 ❤️ за кожне
+          s.beforeDay = { day: s.day + 1, players: JSON.parse(JSON.stringify(s.players)) };
+          s.day += 1;
+          for (const p of Object.values(s.players)) {
+            if (p.hp <= 0) continue;
+            const why: string[] = [];
+            if (p.food < 1) why.push('нестача їжі'); else p.food -= 1;
+            if (p.water < 1) why.push('нестача води'); else p.water -= 1;
+            if (!p.hasShelter) why.push('немає укриття');
+            if (why.length) {
+              p.hp = Math.max(0, p.hp - why.length);
+              sysLog(s, sessionId, `${p.name} втрачає ${why.length} ❤️: ${why.join(', ')}.${p.hp === 0 ? ' ☠️ Загинув.' : ''}`);
+            }
+          }
+        }
         deck.history.push({ day: s.day, id: r.id });
         if (r.reshuffled) sysLog(s, sessionId, 'Колоду подій перетасовано.');
         sysLog(s, sessionId, `☀️ День ${s.day}. Подія: ${eventText(r.id)}`);
@@ -262,6 +279,10 @@ export function buildApp(opts = {}) {
         if (!s) return reply(cb, { success: false, error: 'Немає доступу' });
         const last = undoLast(s.eventDeck!);
         if (!last) return reply(cb, { success: false, error: 'Нічого скасовувати' });
+        if (s.beforeDay && s.beforeDay.day === last.day) {
+          s.players = s.beforeDay.players;
+          delete s.beforeDay;
+        }
         if (s.eventDeck!.history.length) s.day = Math.max(1, last.day - 1);
         sysLog(s, sessionId, `↩️ Подію дня ${last.day} скасовано.`);
         await publish(s, sessionId);
@@ -306,6 +327,20 @@ export function buildApp(opts = {}) {
         sysLog(s, sessionId, `↩️ Приплив скасовано: ${item.name}`);
         await publish(s, sessionId);
         reply(cb, { success: true });
+      });
+
+      // Ведучий змінює показники гравця: delta для hp/food/water, або hasShelter
+      socket.on('gm-update-player', async ({ sessionId, gmKey, playerId, delta, hasShelter }, cb) => {
+        const s = gmSession(sessionId, gmKey);
+        const p = s?.players[playerId];
+        if (!s || !p) return reply(cb, { success: false, error: 'Немає доступу або гравця' });
+        for (const k of ['hp', 'food', 'water'] as const) {
+          const d = Number(delta?.[k]) || 0;
+          if (d) p[k] = Math.max(0, k === 'hp' ? Math.min(p.maxHp, p[k] + d) : p[k] + d);
+        }
+        if (typeof hasShelter === 'boolean') p.hasShelter = hasShelter;
+        await publish(s, sessionId);
+        reply(cb, { success: true, player: p });
       });
 
       // Таблиці для екрана ведучого (колода, опис подій і предметів)

@@ -83,11 +83,21 @@ export function GMPanel({ socket, sessionId, gmKey, session }: { socket: Socket;
       <div className="bg-black/40 border border-island-sand p-4 space-y-2">
         <h2 className="text-sm font-bold uppercase">👥 Вижилі ({players.length})</h2>
         {players.length === 0 && <p className="text-xs italic opacity-60">Поки нікого. Дайте гравцям посилання: {window.location.origin}/?s={sessionId}</p>}
-        <ul className="text-xs space-y-1">
+        <ul className="text-xs space-y-3">
           {players.map((p) => (
-            <li key={p.id} className="flex justify-between gap-2">
-              <span className="font-bold">{p.name}</span>
-              <span className="opacity-80">❤️ {p.hp}/{p.maxHp} · 🍗 {p.food} · 💧 {p.water}{p.hasShelter ? ' · ⛺' : ''}</span>
+            <li key={p.id} className={'border-t border-island-sand/20 pt-2 space-y-1' + (p.hp === 0 ? ' opacity-40' : '')}>
+              <div className="flex justify-between"><span className="font-bold">{p.name}{p.hp === 0 ? ' ☠️' : ''}</span>
+                <label className="flex gap-1 items-center cursor-pointer"><input type="checkbox" checked={p.hasShelter} onChange={(e) => act('gm-update-player', { playerId: p.id, hasShelter: e.target.checked })} />⛺ укриття</label></div>
+              <div className="flex flex-wrap gap-3">
+                {([['hp', '❤️', `${p.hp}/${p.maxHp}`], ['food', '🍗', p.food], ['water', '💧', p.water]] as const).map(([k, icon, val]) => (
+                  <span key={k} className="flex items-center gap-1">
+                    <button className="w-7 h-7 border border-island-sand" aria-label={`мінус ${k}`} onClick={() => act('gm-update-player', { playerId: p.id, delta: { [k]: -1 } })}>−</button>
+                    <span className="min-w-12 text-center">{icon} {val}</span>
+                    <button className="w-7 h-7 border border-island-sand" aria-label={`плюс ${k}`} onClick={() => act('gm-update-player', { playerId: p.id, delta: { [k]: 1 } })}>+</button>
+                  </span>
+                ))}
+              </div>
+              {p.inventory.length > 0 && <p className="opacity-70">🎒 {p.inventory.map((i) => i.name + (i.quantity > 1 ? ` ×${i.quantity}` : '')).join(', ')}</p>}
             </li>
           ))}
         </ul>
