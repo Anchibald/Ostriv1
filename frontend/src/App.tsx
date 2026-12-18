@@ -48,7 +48,7 @@ function App() {
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const newSocket = io('http://localhost:3000', { transports: ['websocket'] })
+    const newSocket = io(import.meta.env.DEV ? 'http://localhost:3000' : window.location.origin, { transports: ['websocket'] })
     setSocket(newSocket)
 
     newSocket.on('connect', () => {
@@ -88,7 +88,7 @@ function App() {
     newSocket.on('disconnect', () => setConnected(false))
     newSocket.on('new-log', (log: LogEntry) => setLogs((prev) => [...prev, log]))
     
-    newSocket.on('player-joined', (data: { character: Character }) => {
+    newSocket.on('player-joined', (_data: { character: Character }) => {
       if (isGM) {
          // GM може захотіти оновити список гравців (буде у Фазі 2)
       }

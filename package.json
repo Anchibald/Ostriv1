@@ -3,25 +3,34 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "tap",
-    "dev": "tsx watch src/index.ts"
+    "dev": "tsx watch src/index.ts",
+    "build": "npm --prefix frontend install --include=dev && npm --prefix frontend run build",
+    "start": "tsx src/index.ts",
+    "test": "for f in tests/deck.test.ts tests/island.test.ts tests/server.test.ts tests/commands.test.ts; do tsx $f || exit 1; done",
+    "typecheck": "tsc --noEmit -p ."
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@fastify/static": "^7.0.4",
     "fastify": "^4.29.1",
     "fastify-socket.io": "^5.1.0",
     "lowdb": "^7.0.1",
+    "pg": "^8.23.1",
     "socket.io": "^4.8.3",
-    "socket.io-client": "^4.8.3"
+    "socket.io-client": "^4.8.3",
+    "tsx": "^4.21.0"
   },
   "devDependencies": {
     "@tapjs/test": "^4.4.2",
     "@types/node": "^25.5.0",
+    "@types/pg": "^8.23.1",
     "@types/tap": "^15.0.12",
-    "tap": "^21.6.2",
-    "tsx": "^4.21.0"
+    "tap": "^21.6.2"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

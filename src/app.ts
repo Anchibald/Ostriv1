@@ -8,6 +8,9 @@ declare module 'fastify' {
   }
 }
 import { JSONFilePreset } from 'lowdb/node';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { ISLAND_EVENTS, TIDE_ITEMS } from './data/islandTables.js';
 import { DeckState, draw, emptyDeck, ensureDeck, rerollLast, undoLast } from './game/deck.js';
 
@@ -360,9 +363,18 @@ export function buildApp(opts = {}) {
     });
   });
 
-  fastify.get('/', async () => {
+  fastify.get('/health', async () => {
     return { status: 'ok', message: 'RPG Island Survival Server' };
   });
+
+  // Зібраний фронтенд (frontend/dist) роздає той самий сервер — одне посилання для гравців
+  const distDir = path.resolve(process.cwd(), 'frontend/dist');
+  if (existsSync(distDir)) {
+    fastify.register(fastifyStatic, { root: distDir });
+    fastify.setNotFoundHandler((_req, reply) => reply.sendFile('index.html'));
+  } else {
+    fastify.get('/', async () => ({ status: 'ok', message: 'RPG Island Survival Server (фронтенд не зібрано)' }));
+  }
 
   return fastify;
 }
