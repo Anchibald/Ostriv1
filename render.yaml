@@ -1,0 +1,16 @@
+# Налаштування для Render.com (Blueprint). Безкоштовний Web Service.
+services:
+  - type: web
+    name: ostriv
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Рядок підключення до бази Neon — власник вставляє сам у панелі Render
+      - key: DATABASE_URL
+        sync: false

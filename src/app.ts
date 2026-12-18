@@ -7,7 +7,7 @@ declare module 'fastify' {
     io: IOServer;
   }
 }
-import { JSONFilePreset } from 'lowdb/node';
+import { openStore } from './storage/index.js';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -96,7 +96,7 @@ export function buildApp(opts = {}) {
 
   const getDb = async () => {
     if (!db) {
-      db = await JSONFilePreset<Data>('db.json', defaultData);
+      db = await openStore<Data>(defaultData, 'db.json');
     }
     return db;
   };

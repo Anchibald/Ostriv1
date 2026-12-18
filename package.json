@@ -6,7 +6,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "npm --prefix frontend install --include=dev && npm --prefix frontend run build",
     "start": "tsx src/index.ts",
-    "test": "for f in tests/deck.test.ts tests/island.test.ts tests/server.test.ts tests/commands.test.ts; do tsx $f || exit 1; done",
+    "test": "for f in tests/deck.test.ts tests/storage.test.ts tests/island.test.ts tests/server.test.ts tests/commands.test.ts; do tsx $f || exit 1; done",
     "typecheck": "tsc --noEmit -p ."
   },
   "keywords": [],
