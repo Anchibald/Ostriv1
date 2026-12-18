@@ -21,9 +21,6 @@
    `https://ostriv.onrender.com`.
 5. Перевірка: відкрийте `https://ваша-адреса/health` — має з'явитися `"status":"ok"`.
 
-> Поки нова версія лежить у гілці `feat/island-events-and-deploy`, її треба злити в `main`
-> (на GitHub: **Pull requests → New → Merge**), бо Render бере гру з `main`.
-
 ## Б. Перед кожною грою
 
 - **За 2–3 хвилини до гри відкрийте адресу гри.** Безкоштовний Render «засинає» після 15 хв без
